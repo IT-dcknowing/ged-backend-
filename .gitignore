@@ -36,3 +36,6 @@ Thumbs.db
 
 # Sauvegardes locales de la base (données et empreintes de mots de passe)
 /storage/backups/
+
+# Fichiers de recette contenant des accès (gardés sur le poste, jamais dans Git)
+/docs/recette/*.xlsx

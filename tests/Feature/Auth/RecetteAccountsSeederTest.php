@@ -12,7 +12,7 @@ use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
 /**
- * Comptes de recette (docs/recette/Acces-recette-GED.xlsx) : un par rôle, cabinet et entreprise.
+ * Comptes de recette (docs/recette/Acces-recette-GED.xlsx, hors Git) : un par rôle, cabinet et entreprise.
  */
 class RecetteAccountsSeederTest extends TestCase
 {

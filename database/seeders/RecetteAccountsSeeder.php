@@ -23,7 +23,8 @@ use RuntimeException;
  * test, plus le Super Administrateur de la plateforme (03/12/2026).
  *
  * - Environnements « local » et « testing » uniquement : refus explicite ailleurs.
- * - Mots de passe CONNUS, listés dans docs/recette/Acces-recette-GED.xlsx : uniquement pour tester.
+ * - Mots de passe CONNUS, listés dans docs/recette/Acces-recette-GED.xlsx (fichier du poste, exclu de Git) :
+ *   uniquement pour tester.
  * - Relançable : chaque exécution remet les comptes @recette.test dans leur état initial (mot de
  *   passe, rôle, compte actif et déverrouillé, sessions fermées). Aucun autre compte n'est touché.
  * - Données minimales pour que chaque rôle ait quelque chose à voir : un département (ou service)
