@@ -23,7 +23,7 @@ use RuntimeException;
  * test, plus le Super Administrateur de la plateforme (03/12/2026).
  *
  * - Environnements « local » et « testing » uniquement : refus explicite ailleurs.
- * - Mots de passe CONNUS, listés dans docs/recette/Acces-recette-GED.xlsx (fichier du poste, exclu de Git) :
+ * - Mots de passe CONNUS, listés dans docs/recette/Acces-recette-GED.txt (fichier du poste, exclu de Git) :
  *   uniquement pour tester.
  * - Relançable : chaque exécution remet les comptes @recette.dc-knowing.com dans leur état initial
  *   (mot de passe, rôle, compte actif et déverrouillé, sessions fermées). Aucun autre compte n'est
@@ -33,6 +33,7 @@ use RuntimeException;
  *   nominatif pour le Stagiaire et l'Auditeur.
  *
  * Usage : php artisan db:seed --class=RecetteAccountsSeeder
+ * Serveur de test en ligne : php artisan ged:recette-comptes (mêmes comptes, mots de passe aléatoires).
  */
 class RecetteAccountsSeeder extends Seeder
 {
@@ -70,12 +71,21 @@ class RecetteAccountsSeeder extends Seeder
 
     public const PLATFORM = ['superadmin@recette.dc-knowing.com', 'RecetteSuperAdmin2026'];
 
-    /** @var list<array{organisation: string, type: string, role: string, email: string, password: string, perimetre: string}> */
+    /**
+     * Serveur de test en ligne (commande ged:recette-comptes) : mots de passe aléatoires, affichés une
+     * seule fois par la commande, à la place des mots de passe connus du poste local.
+     */
+    public bool $randomPasswords = false;
+
+    /** Lève le blocage hors local/testing : réservé à ged:recette-comptes (confirmation explicite). */
+    public bool $allowAnyEnvironment = false;
+
+    /** @var list<array{id: int, created: bool, organisation: string, type: string, role: string, email: string, password: string, perimetre: string}> */
     public array $accounts = [];
 
     public function run(PasswordService $passwords, LoginLockoutService $lockouts): void
     {
-        if (! app()->environment(['local', 'testing'])) {
+        if (! $this->allowAnyEnvironment && ! app()->environment(['local', 'testing'])) {
             throw new RuntimeException('Les comptes de recette ne peuvent être créés que dans les environnements « local » ou « testing ».');
         }
 
@@ -173,6 +183,9 @@ class RecetteAccountsSeeder extends Seeder
         $user = User::withoutGlobalScopes()->where('email', $email)->first()
             ?? User::withoutGlobalScopes()->where('email', $legacyEmail)->first()
             ?? new User;
+        if ($this->randomPasswords) {
+            $password = $passwords->generateTemporary();
+        }
         $user->fill([
             'email' => $email,
             'name' => 'Recette · '.$role->label(),
@@ -187,6 +200,8 @@ class RecetteAccountsSeeder extends Seeder
         DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
 
         $this->accounts[] = [
+            'id' => $user->id,
+            'created' => $user->wasRecentlyCreated,
             'organisation' => $organisation,
             'type' => $companyId === null ? 'Plateforme' : (str_contains($organisation, 'Entreprise') ? 'Entreprise' : 'Cabinet'),
             'role' => $role === RoleName::SuperAdmin ? $role->label() : $roleLabel,

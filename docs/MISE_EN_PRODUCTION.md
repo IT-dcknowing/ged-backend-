@@ -194,6 +194,19 @@ Puis, si l'interface a changé : nouvelle compilation (`npm run build`) et rempl
 3. Depuis le 03/12/2026, une configuration incomplète renvoie une erreur 503 avec sa raison (« le chiffrement des documents n'est pas configuré sur le serveur »…) au lieu d'une erreur 500 muette.
 4. Sinon, la cause exacte est dans `storage/logs/laravel.log` (dernière entrée « production.ERROR ») : `tail -n 60 storage/logs/laravel.log`.
 
+## Comptes de recette sur un serveur de test
+
+Uniquement sur un serveur qui sert aux tests, jamais sur une plateforme utilisée par de vrais clients.
+
+```bash
+php artisan ged:recette-comptes
+```
+
+- Crée (ou remet à zéro) un compte par rôle : 1 Super Administrateur de recette, 7 rôles dans le cabinet DC-KNOWING (code DCK) et 7 rôles dans ENTREPRISE RECETTE, adresses `@recette.dc-knowing.com`.
+- Les mots de passe sont **aléatoires**, affichés une seule fois dans le terminal : à noter aussitôt. Les mots de passe connus du poste local (`db:seed --class=RecetteAccountsSeeder`) n'existent jamais en ligne.
+- Relancer la commande remet les comptes à zéro avec de nouveaux mots de passe (les anciens cessent de fonctionner). Chaque compte créé ou remis à zéro est inscrit au journal d'audit.
+- Confirmation demandée ; `--force` pour s'en passer.
+
 ## Sauvegardes
 
 - Base : cPanel › Backup, ou `mysqldump` planifié.

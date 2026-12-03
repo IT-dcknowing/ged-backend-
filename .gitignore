@@ -38,4 +38,4 @@ Thumbs.db
 /storage/backups/
 
 # Fichiers de recette contenant des accès (gardés sur le poste, jamais dans Git)
-/docs/recette/*.xlsx
+/docs/recette/

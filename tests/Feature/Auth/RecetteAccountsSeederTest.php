@@ -2,17 +2,20 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\AuditEvent;
 use App\Enums\RoleName;
 use App\Models\AccessGrant;
+use App\Models\AuditLog;
 use App\Models\User;
 use Database\Seeders\RecetteAccountsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use RuntimeException;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
 /**
- * Comptes de recette (docs/recette/Acces-recette-GED.xlsx, hors Git) : un par rôle, cabinet et entreprise.
+ * Comptes de recette (docs/recette/Acces-recette-GED.txt, hors Git) : un par rôle, cabinet et entreprise.
  */
 class RecetteAccountsSeederTest extends TestCase
 {
@@ -73,6 +76,49 @@ class RecetteAccountsSeederTest extends TestCase
         }
 
         $this->assertSame(0, User::query()->withoutGlobalScopes()->where('email', 'like', '%@'.RecetteAccountsSeeder::DOMAIN)->count());
+    }
+
+    public function test_online_command_uses_random_passwords_and_new_ones_on_each_run(): void
+    {
+        $this->app['env'] = 'production';
+        $first = $this->runOnlineCommand();
+        $second = $this->runOnlineCommand();
+        $this->app['env'] = 'testing';
+
+        $this->assertCount(1 + 2 * count(RecetteAccountsSeeder::ROLES), $first);
+        $this->assertSame(array_keys($first), array_keys($second));
+        $this->assertSame([], array_intersect_assoc($first, $second));
+        $this->assertNotContains('RecetteAdminCabinet2026', $first);
+        $this->assertSame(1, AuditLog::query()->where('event', AuditEvent::UserCreated->value)->where('details->commande', 'ged:recette-comptes')->where('user_id', User::query()->withoutGlobalScopes()->where('email', 'admin.cabinet@recette.dc-knowing.com')->value('id'))->count());
+
+        $this->attemptLogin('admin.entreprise@recette.dc-knowing.com', $first['admin.entreprise@recette.dc-knowing.com'])->assertUnprocessable();
+        $this->nextRequest();
+        $this->attemptLogin('admin.entreprise@recette.dc-knowing.com', $second['admin.entreprise@recette.dc-knowing.com'])->assertOk();
+        $this->postJson('/api/v1/auth/logout');
+        $this->nextRequest();
+        $this->attemptLogin(RecetteAccountsSeeder::PLATFORM[0], $second[RecetteAccountsSeeder::PLATFORM[0]])->assertOk();
+    }
+
+    public function test_online_command_changes_nothing_without_confirmation(): void
+    {
+        $this->app['env'] = 'production';
+
+        $this->artisan('ged:recette-comptes')
+            ->expectsConfirmation('Créer ou remettre à zéro ces comptes ?', 'no')
+            ->assertSuccessful();
+
+        $this->assertSame(0, User::query()->withoutGlobalScopes()->where('email', 'like', '%@'.RecetteAccountsSeeder::DOMAIN)->count());
+    }
+
+    /**
+     * @return array<string, string> adresse => mot de passe affiché
+     */
+    private function runOnlineCommand(): array
+    {
+        $this->assertSame(0, Artisan::call('ged:recette-comptes', ['--force' => true]));
+        preg_match_all('/(\S+@'.preg_quote(RecetteAccountsSeeder::DOMAIN, '/').')\s*\|\s*(\S+)/', Artisan::output(), $m);
+
+        return array_combine($m[1], $m[2]);
     }
 
     public function test_former_recette_test_accounts_are_renamed_not_duplicated(): void
