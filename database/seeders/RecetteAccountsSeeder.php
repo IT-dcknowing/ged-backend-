@@ -25,8 +25,9 @@ use RuntimeException;
  * - Environnements « local » et « testing » uniquement : refus explicite ailleurs.
  * - Mots de passe CONNUS, listés dans docs/recette/Acces-recette-GED.xlsx (fichier du poste, exclu de Git) :
  *   uniquement pour tester.
- * - Relançable : chaque exécution remet les comptes @recette.test dans leur état initial (mot de
- *   passe, rôle, compte actif et déverrouillé, sessions fermées). Aucun autre compte n'est touché.
+ * - Relançable : chaque exécution remet les comptes @recette.dc-knowing.com dans leur état initial
+ *   (mot de passe, rôle, compte actif et déverrouillé, sessions fermées). Aucun autre compte n'est
+ *   touché, sauf les anciens comptes @recette.test, renommés vers la nouvelle adresse (historique gardé).
  * - Données minimales pour que chaque rôle ait quelque chose à voir : un département (ou service)
  *   avec son responsable, un client suivi par ce département avec l'exercice en cours, et un accès
  *   nominatif pour le Stagiaire et l'Auditeur.
@@ -37,24 +38,37 @@ class RecetteAccountsSeeder extends Seeder
 {
     use EnsuresTestOrganization;
 
-    public const DOMAIN = 'recette.test';
+    public const DOMAIN = 'recette.dc-knowing.com';
+
+    /** Domaine des premières versions (03/12/2026), remplacé à la demande : comptes renommés. */
+    public const LEGACY_DOMAIN = 'recette.test';
 
     public const ENTERPRISE_CODE = 'RECENT';
 
     public const CLIENT_CODE = 'CLI-RECETTE';
 
-    /** Préfixe de l'adresse, rôle, mot de passe. Le mot de passe respecte la politique (10 caractères, majuscule, minuscule, chiffre). */
+    /**
+     * Début de l'adresse, rôle, mot dans le mot de passe, ancien début d'adresse (@recette.test).
+     * Adresse : {début}.{cabinet|entreprise}@recette.dc-knowing.com ; mot de passe :
+     * Recette{Mot}{Cabinet|Entreprise}2026 (conforme à la politique : majuscule, minuscule, chiffre).
+     */
     public const ROLES = [
-        ['admin', RoleName::CompanyAdmin, 'Admin'],
-        ['directeur', RoleName::Director, 'Directeur'],
-        ['ged', RoleName::GedManager, 'Ged'],
-        ['resp-dept', RoleName::DepartmentManager, 'RespDept'],
-        ['collaborateur', RoleName::Collaborator, 'Collab'],
-        ['stagiaire', RoleName::Intern, 'Stagiaire'],
-        ['auditeur', RoleName::Auditor, 'Auditeur'],
+        ['admin', RoleName::CompanyAdmin, 'Admin', 'admin'],
+        ['directeur', RoleName::Director, 'Directeur', 'directeur'],
+        ['responsable-ged', RoleName::GedManager, 'Ged', 'ged'],
+        ['responsable-dept', RoleName::DepartmentManager, 'RespDept', 'resp-dept'],
+        ['collaborateur', RoleName::Collaborator, 'Collab', 'collaborateur'],
+        ['stagiaire', RoleName::Intern, 'Stagiaire', 'stagiaire'],
+        ['auditeur', RoleName::Auditor, 'Auditeur', 'auditeur'],
     ];
 
-    public const PLATFORM = ['plateforme@recette.test', 'RecettePlateforme2026'];
+    /** Organisation => [suffixe de l'adresse, mot du mot de passe, ancien suffixe]. */
+    public const ORGANISATIONS = [
+        'cabinet' => ['cabinet', 'Cabinet', 'cab'],
+        'entreprise' => ['entreprise', 'Entreprise', 'ent'],
+    ];
+
+    public const PLATFORM = ['superadmin@recette.dc-knowing.com', 'RecetteSuperAdmin2026'];
 
     /** @var list<array{organisation: string, type: string, role: string, email: string, password: string, perimetre: string}> */
     public array $accounts = [];
@@ -68,13 +82,13 @@ class RecetteAccountsSeeder extends Seeder
         $this->call(RolesAndPermissionsSeeder::class);
 
         DB::transaction(function () use ($passwords, $lockouts) {
-            $this->account($passwords, $lockouts, null, null, RoleName::SuperAdmin, self::PLATFORM[0], self::PLATFORM[1], 'Plateforme', '—', 'Toute la plateforme (sans accès aux documents)');
+            $this->account($passwords, $lockouts, null, null, RoleName::SuperAdmin, self::PLATFORM[0], self::PLATFORM[1], 'Plateforme', '—', 'Toute la plateforme (sans accès aux documents)', 'plateforme@'.self::LEGACY_DOMAIN);
 
             $cabinet = $this->ensureTestOrganization();
-            $this->organisation($passwords, $lockouts, $cabinet, 'cab', 'DC-KNOWING (Cabinet)');
+            $this->organisation($passwords, $lockouts, $cabinet, self::ORGANISATIONS['cabinet'], 'DC-KNOWING (Cabinet)');
 
             $enterprise = $this->ensureTestOrganization(self::ENTERPRISE_CODE, 'ENTREPRISE RECETTE', OrganizationType::Entreprise);
-            $this->organisation($passwords, $lockouts, $enterprise, 'ent', 'ENTREPRISE RECETTE (Entreprise)');
+            $this->organisation($passwords, $lockouts, $enterprise, self::ORGANISATIONS['entreprise'], 'ENTREPRISE RECETTE (Entreprise)');
         });
 
         if (isset($this->command)) {
@@ -86,7 +100,10 @@ class RecetteAccountsSeeder extends Seeder
         }
     }
 
-    private function organisation(PasswordService $passwords, LoginLockoutService $lockouts, Company $company, string $prefix, string $label): void
+    /**
+     * @param  array{0: string, 1: string, 2: string}  $naming
+     */
+    private function organisation(PasswordService $passwords, LoginLockoutService $lockouts, Company $company, array $naming, string $label): void
     {
         $enterprise = $company->organizationType() === OrganizationType::Entreprise;
         $department = Department::withoutGlobalScopes()->firstOrCreate(
@@ -111,9 +128,9 @@ class RecetteAccountsSeeder extends Seeder
         }
 
         $unit = $enterprise ? 'Service recette' : 'Département recette';
-        $suffix = $enterprise ? 'Ent' : 'Cab';
+        [$suffix, $orgWord, $legacySuffix] = $naming;
 
-        foreach (self::ROLES as [$local, $role, $word]) {
+        foreach (self::ROLES as [$local, $role, $word, $legacyLocal]) {
             $inDepartment = in_array($role, [RoleName::DepartmentManager, RoleName::Collaborator, RoleName::Intern], true);
             $perimeter = match ($role->scope()) {
                 'cabinet' => 'Toute l\'organisation',
@@ -123,7 +140,8 @@ class RecetteAccountsSeeder extends Seeder
 
             $user = $this->account(
                 $passwords, $lockouts, $company->id, $inDepartment ? $department->id : null, $role,
-                "{$local}.{$prefix}@".self::DOMAIN, "Recette{$word}{$suffix}2026", $label, $role->label(), $perimeter,
+                "{$local}.{$suffix}@".self::DOMAIN, "Recette{$word}{$orgWord}2026", $label, $role->label(), $perimeter,
+                "{$legacyLocal}.{$legacySuffix}@".self::LEGACY_DOMAIN,
             );
 
             if ($role === RoleName::DepartmentManager) {
@@ -144,13 +162,25 @@ class RecetteAccountsSeeder extends Seeder
         }
     }
 
-    private function account(PasswordService $passwords, LoginLockoutService $lockouts, ?int $companyId, ?int $departmentId, RoleName $role, string $email, string $password, string $organisation, string $roleLabel, string $perimeter): User
+    private function account(PasswordService $passwords, LoginLockoutService $lockouts, ?int $companyId, ?int $departmentId, RoleName $role, string $email, string $password, string $organisation, string $roleLabel, string $perimeter, string $legacyEmail): User
     {
-        $lockouts->clear($email);
-        DB::table('password_reset_tokens')->where('email', $email)->delete();
+        foreach ([$email, $legacyEmail] as $address) {
+            $lockouts->clear($address);
+            DB::table('password_reset_tokens')->where('email', $address)->delete();
+        }
 
-        $user = User::withoutGlobalScopes()->where('email', $email)->first() ?? new User(['email' => $email]);
-        $user->fill(['name' => 'Recette · '.$role->label(), 'password' => $password, 'department_id' => $departmentId, 'company_id' => $companyId, 'is_active' => true]);
+        // Ancien compte @recette.test : renommé plutôt que recréé (documents et journal conservés).
+        $user = User::withoutGlobalScopes()->where('email', $email)->first()
+            ?? User::withoutGlobalScopes()->where('email', $legacyEmail)->first()
+            ?? new User;
+        $user->fill([
+            'email' => $email,
+            'name' => 'Recette · '.$role->label(),
+            'password' => $password,
+            'department_id' => $departmentId,
+            'company_id' => $companyId,
+            'is_active' => true,
+        ]);
         $user->forceFill(['must_change_password' => false, 'password_changed_at' => now()])->save();
         $user->syncRoles([$role->value]);
         $passwords->recordCurrent($user);

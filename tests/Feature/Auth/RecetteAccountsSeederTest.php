@@ -31,10 +31,11 @@ class RecetteAccountsSeederTest extends TestCase
         $accounts = User::query()->withoutGlobalScopes()->where('email', 'like', '%@'.RecetteAccountsSeeder::DOMAIN)->get();
         $this->assertCount(1 + 2 * count(RecetteAccountsSeeder::ROLES), $accounts);
 
-        foreach (['cab' => 'Cab', 'ent' => 'Ent'] as $prefix => $suffix) {
+        foreach (RecetteAccountsSeeder::ORGANISATIONS as [$suffix, $orgWord]) {
             foreach (RecetteAccountsSeeder::ROLES as [$local, $role, $word]) {
-                $email = "{$local}.{$prefix}@".RecetteAccountsSeeder::DOMAIN;
-                $this->attemptLogin($email, "Recette{$word}{$suffix}2026")->assertOk();
+                $email = "{$local}.{$suffix}@".RecetteAccountsSeeder::DOMAIN;
+                $this->assertStringNotContainsString('.test', $email);
+                $this->attemptLogin($email, "Recette{$word}{$orgWord}2026")->assertOk();
                 $this->assertSame($role, User::query()->withoutGlobalScopes()->where('email', $email)->sole()->roleName());
                 $this->postJson('/api/v1/auth/logout');
                 $this->nextRequest();
@@ -47,13 +48,13 @@ class RecetteAccountsSeederTest extends TestCase
     public function test_nominative_profiles_receive_an_access_and_a_rerun_restores_passwords(): void
     {
         $this->seed(RecetteAccountsSeeder::class);
-        $intern = User::query()->withoutGlobalScopes()->where('email', 'stagiaire.cab@recette.test')->sole();
+        $intern = User::query()->withoutGlobalScopes()->where('email', 'stagiaire.cabinet@recette.dc-knowing.com')->sole();
         $this->assertSame(1, AccessGrant::withoutGlobalScopes()->where('user_id', $intern->id)->count());
 
         $intern->forceFill(['password' => 'Modifie2026xx', 'is_active' => false, 'must_change_password' => true])->save();
         $this->seed(RecetteAccountsSeeder::class);
 
-        $this->attemptLogin('stagiaire.cab@recette.test', 'RecetteStagiaireCab2026')->assertOk();
+        $this->attemptLogin('stagiaire.cabinet@recette.dc-knowing.com', 'RecetteStagiaireCabinet2026')->assertOk();
         $this->assertSame(1, AccessGrant::withoutGlobalScopes()->where('user_id', $intern->id)->count());
         $this->assertSame(RoleName::Intern, $intern->fresh()->roleName());
     }
@@ -72,5 +73,15 @@ class RecetteAccountsSeederTest extends TestCase
         }
 
         $this->assertSame(0, User::query()->withoutGlobalScopes()->where('email', 'like', '%@'.RecetteAccountsSeeder::DOMAIN)->count());
+    }
+
+    public function test_former_recette_test_accounts_are_renamed_not_duplicated(): void
+    {
+        $former = User::factory()->create(['email' => 'auditeur.ent@recette.test', 'company_id' => null]);
+
+        $this->seed(RecetteAccountsSeeder::class);
+
+        $this->assertSame('auditeur.entreprise@recette.dc-knowing.com', $former->fresh()->email);
+        $this->assertSame(0, User::query()->withoutGlobalScopes()->where('email', 'like', '%.test')->where('email', 'like', '%recette%')->count());
     }
 }
