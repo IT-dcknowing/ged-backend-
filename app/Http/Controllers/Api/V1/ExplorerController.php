@@ -12,6 +12,7 @@ use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\Documents\Processing\TextIndex;
+use App\Services\Organisation\DocumentReferentialService;
 use App\Services\Organisation\FolderService;
 use App\Support\DocumentTree;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +27,10 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  */
 class ExplorerController extends Controller
 {
-    public function __construct(private readonly FolderService $folders) {}
+    public function __construct(
+        private readonly FolderService $folders,
+        private readonly DocumentReferentialService $referential,
+    ) {}
 
     /**
      * Clients du périmètre, avec le nombre de documents « À classer ».
@@ -102,7 +106,14 @@ class ExplorerController extends Controller
      */
     public function types(Request $request): JsonResponse
     {
-        $this->denyPlatform($request->user());
+        $user = $request->user();
+        $this->denyPlatform($user);
+
+        // Organisation sans aucun type (référentiel jamais posé, par exemple une base de production
+        // reprise sans « db:seed ») : la liste de départ est créée ici, sans toucher aux types existants.
+        if (! DocumentType::query()->exists()) {
+            $this->referential->seedForCompany((int) $user->company_id);
+        }
 
         // Types désactivés (Paramètres) : absents du dépôt guidé.
         $types = DocumentType::query()->where('is_active', true)->with('category:id,name')->orderBy('position')->orderBy('name')->get();

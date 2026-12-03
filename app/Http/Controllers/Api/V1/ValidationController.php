@@ -138,7 +138,7 @@ class ValidationController extends Controller
         $data = $request->validate(
             ['reason' => ['required', 'string', 'min:'.DocumentValidationService::REASON_MIN, 'max:500']],
             [
-                'reason.required' => 'Le motif du rejet est obligatoire (RG-10).',
+                'reason.required' => 'Le motif du rejet est obligatoire.',
                 'reason.min' => 'Le motif du rejet doit compter au moins '.DocumentValidationService::REASON_MIN.' caractères.',
             ],
         );

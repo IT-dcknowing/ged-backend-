@@ -122,4 +122,29 @@ class DocumentTypeManagementTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['code']);
     }
+
+    public function test_guided_deposit_restores_missing_referential(): void
+    {
+        $collaborator = $this->makeUser(RoleName::Collaborator);
+        $companyId = $this->defaultCompanyId();
+
+        // Base reprise sans référentiel : aucun type ni catégorie pour la compagnie.
+        DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->delete();
+        DocumentCategory::withoutGlobalScopes()->where('company_id', $companyId)->delete();
+
+        $codes = array_column($this->actingAs($collaborator)->getJson('/api/v1/explorer/types')->assertOk()->json('data'), 'code');
+
+        $this->assertContains('FACT-ACH', $codes);
+        $this->assertContains('DIR', $codes);
+    }
+
+    public function test_guided_deposit_keeps_deactivated_types_hidden(): void
+    {
+        $collaborator = $this->makeUser(RoleName::Collaborator);
+
+        // Tous les types désactivés volontairement : la liste reste vide, rien n'est recréé.
+        DocumentType::withoutGlobalScopes()->where('company_id', $this->defaultCompanyId())->update(['is_active' => false]);
+
+        $this->actingAs($collaborator)->getJson('/api/v1/explorer/types')->assertOk()->assertJsonCount(0, 'data');
+    }
 }
