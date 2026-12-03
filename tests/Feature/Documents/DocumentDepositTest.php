@@ -231,4 +231,19 @@ class DocumentDepositTest extends TestCase
         $this->actingAs($manager)->getJson("/api/v1/explorer/documents?space=client&client_id={$this->client->id}&q=inconnu")
             ->assertOk()->assertJsonCount(0, 'data');
     }
+
+    public function test_a_server_configuration_problem_returns_a_clear_503_without_storing_anything(): void
+    {
+        $user = $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
+        // Production sans clés de chiffrement dans le .env : plus d'erreur 500 muette.
+        config(['documents.keys' => '', 'documents.index_key' => '']);
+
+        $this->actingAs($user)->post('/api/v1/documents', $this->payload(), ['Accept' => 'application/json'])
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'SERVER_CONFIGURATION')
+            ->assertJsonPath('message', "Opération impossible : le chiffrement des documents n'est pas configuré sur le serveur. Prévenez l'administrateur de la plateforme.");
+
+        $this->assertSame(0, Document::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles('documents'));
+    }
 }

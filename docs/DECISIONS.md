@@ -114,6 +114,7 @@
 | 03/12/2026 | Dépôt guidé : si une organisation n'a aucun type de document (référentiel jamais posé, base reprise sans `db:seed`), la liste de départ est créée à la première ouverture du dépôt. Des types tous désactivés volontairement ne sont pas recréés | Liste des types vide après le déploiement |
 | 03/12/2026 | Bouton « + » à côté du type de document, dans le dépôt : crée un type (libellé, catégorie, rubrique, validation) sans quitter le dépôt, puis le sélectionne. Réservé, comme dans Paramètres, aux comptes ayant `settings.documentary` (Administrateur, Responsable GED) | Demande du 03/12/2026 |
 | 03/12/2026 | Langue : `fr` par défaut dans `config/app.php` et `.env.example` (un `.env` sans `APP_LOCALE` ne bascule plus en anglais) ; noms de champs traduits dans `lang/fr/validation.php` (plus de « document type id » dans les messages). Déconnexion confirmée par une fenêtre « Oui / Non » | Demande du 03/12/2026 |
+| 03/12/2026 | Dépôt en erreur 500 en production : une configuration incomplète du serveur (clés de chiffrement, extension `fileinfo`, droits d'écriture sur `storage/`) renvoie désormais une erreur 503 `SERVER_CONFIGURATION` avec sa raison, affichée telle quelle par l'interface. L'extension `sodium` devient facultative (effacement des clés par écrasement à défaut). Nouvelle commande `php artisan ged:diagnostic` pour contrôler le serveur | Erreur 500 au dépôt, api-ged.dc-knowing.com |
 
 ## Réglages provisoires (à faire confirmer par DC-KNOWING)
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Documents\Crypto;
 
+use App\Exceptions\ServerConfigurationException;
 use RuntimeException;
 
 /**
@@ -72,7 +73,10 @@ class DocumentCipher
         $out = @fopen($destination, 'xb');
 
         if ($out === false) {
-            throw new RuntimeException('Chiffrement : fichier source ou destination inaccessible.');
+            throw new ServerConfigurationException(
+                'Chiffrement : fichier de destination inaccessible ('.$destination.') : fichier déjà présent, ou dossier absent ou non accessible en écriture.',
+                "le dossier de stockage des documents n'est pas accessible en écriture",
+            );
         }
 
         $dek = random_bytes(32);
@@ -101,7 +105,7 @@ class DocumentCipher
             $wrapped = $this->wrap($dek, $keyId, $companyId);
         } finally {
             fclose($out);
-            sodium_memzero($dek);
+            self::wipe($dek);
         }
 
         return ['key_id' => $keyId, 'wrapped_key' => $wrapped];
@@ -210,7 +214,7 @@ class DocumentCipher
                     $current = $next;
                 }
             } finally {
-                sodium_memzero($dek);
+                self::wipe($dek);
             }
         } finally {
             fclose($in);
@@ -232,7 +236,7 @@ class DocumentCipher
         $dek = $this->unwrap($wrappedKey, $keyId, $companyId);
         $active = $this->keys->activeKeyId();
         $wrapped = $this->wrap($dek, $active, $companyId);
-        sodium_memzero($dek);
+        self::wipe($dek);
 
         return ['key_id' => $active, 'wrapped_key' => $wrapped];
     }
@@ -441,5 +445,20 @@ class DocumentCipher
         }
 
         return $data;
+    }
+
+    /**
+     * Efface une clé de la mémoire : sodium_memzero si l'extension sodium est active (souvent
+     * absente des hébergements cPanel), sinon écrasement de la chaîne.
+     */
+    private static function wipe(string &$secret): void
+    {
+        if (function_exists('sodium_memzero')) {
+            sodium_memzero($secret);
+
+            return;
+        }
+
+        $secret = str_repeat(" ", strlen($secret));
     }
 }

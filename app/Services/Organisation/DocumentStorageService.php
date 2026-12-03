@@ -2,6 +2,7 @@
 
 namespace App\Services\Organisation;
 
+use App\Exceptions\ServerConfigurationException;
 use App\Models\DocumentVersion;
 use App\Services\Documents\Crypto\DocumentCipher;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
@@ -62,7 +63,7 @@ class DocumentStorageService
         // Nom sans extension métier : rien sur le disque ne révèle le format ni le contenu.
         $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.gedenc';
         $disk = Storage::disk(self::DISK);
-        $disk->makeDirectory('documents/'.$companyId);
+        $this->ensureDirectory($disk, $companyId);
 
         try {
             $keys = $this->cipher->encryptFile($source, $disk->path($path), $companyId, $path);
@@ -171,7 +172,7 @@ class DocumentStorageService
     {
         $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.gedenc';
         $disk = Storage::disk(self::DISK);
-        $disk->makeDirectory('documents/'.$companyId);
+        $this->ensureDirectory($disk, $companyId);
         $hmac = $this->cipher->contentHmacContext($companyId);
         $size = 0;
 
@@ -221,7 +222,7 @@ class DocumentStorageService
     {
         $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.apercu.gedenc';
         $disk = Storage::disk(self::DISK);
-        $disk->makeDirectory('documents/'.$companyId);
+        $this->ensureDirectory($disk, $companyId);
 
         try {
             $keys = $this->cipher->encryptChunks([$pdf], $disk->path($path), $companyId, $path);
@@ -309,11 +310,48 @@ class DocumentStorageService
     }
 
     /**
+     * Dossier de la compagnie sur le disque privé ; un échec (droits d'écriture) est une erreur
+     * de configuration du serveur, signalée comme telle.
+     */
+    private function ensureDirectory(\Illuminate\Filesystem\FilesystemAdapter $disk, int $companyId): void
+    {
+        $error = null;
+
+        try {
+            $created = $disk->makeDirectory('documents/'.$companyId);
+        } catch (\Throwable $e) {
+            $created = false;
+            $error = $e;
+        }
+
+        if ($created === false && ! is_dir($disk->path('documents/'.$companyId))) {
+            throw new ServerConfigurationException(
+                'Stockage : impossible de créer '.$disk->path('documents/'.$companyId).' (droits d\'écriture).',
+                "le dossier de stockage des documents n'est pas accessible en écriture",
+                $error,
+            );
+        }
+    }
+
+    /**
      * Type MIME lu dans le contenu du fichier (jamais déduit de l'extension ni de l'en-tête envoyé).
      */
     public function detectMime(UploadedFile $file): string
     {
-        return (string) (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath());
+        if (class_exists(\finfo::class)) {
+            return (string) (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath());
+        }
+
+        if (function_exists('mime_content_type')) {
+            return (string) mime_content_type((string) $file->getRealPath());
+        }
+
+        // Sans lecture du contenu, le contrôle « contenu conforme à l'extension » est impossible :
+        // le dépôt est refusé plutôt que d'accepter un fichier non vérifié.
+        throw new ServerConfigurationException(
+            'Extension PHP « fileinfo » absente : le type des fichiers ne peut pas être contrôlé.',
+            "l'extension PHP « fileinfo » n'est pas activée sur le serveur",
+        );
     }
 
     /**

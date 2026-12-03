@@ -162,6 +162,7 @@ Le cron lance le traitement des documents (file), l'ouverture des exercices au 1
 
 ## 7. Vérifications
 
+0. `php artisan ged:diagnostic` : PHP et extensions, limites d'envoi, clés de chiffrement, droits d'écriture, tables, antivirus. Chaque ligne « ERREUR » indique quoi corriger ; à relancer jusqu'à « Tout est prêt pour le dépôt de documents ».
 1. `https://DOMAINE/up` affiche une page « Application up ».
 2. `https://DOMAINE` affiche l'écran de connexion ; se connecter avec le compte créé.
 3. Créer l'organisation DC-KNOWING (type Cabinet) et son administrateur, puis (avec lui) un département, un client, et déposer un document : la fiche indique « Contenu indexé » (texte, PDF avec texte) dans la minute qui suit.
@@ -169,6 +170,8 @@ Le cron lance le traitement des documents (file), l'ouverture des exercices au 1
 5. Mot de passe oublié : l'e-mail arrive.
 
 ## Mises à jour suivantes
+
+Depuis le 03/12/2026, le backend a son propre dépôt (`https://github.com/IT-dcknowing/ged-backend-.git`) et l'interface le sien (`GED-frontend`). Sur le serveur, vérifier que `git remote -v` pointe vers le dépôt backend ; sinon : `git remote set-url origin https://github.com/IT-dcknowing/ged-backend-.git`.
 
 ```bash
 cd ~/ged-dc-knowing
@@ -178,10 +181,18 @@ composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan optimize
 php artisan queue:restart
+php artisan ged:diagnostic
 php artisan up
 ```
 
 Puis, si l'interface a changé : nouvelle compilation (`npm run build`) et remplacement du contenu de `public_html` (sauf `index.php`, `.htaccess`, `.user.ini`, `php.ini`, `.well-known`, `cgi-bin`).
+
+## Dépannage : « Le serveur a rencontré une erreur » au dépôt d'un document
+
+1. `php artisan ged:diagnostic` : la plupart des causes y apparaissent (clés `GED_DOCUMENT_*` absentes du `.env`, extension `fileinfo` désactivée, `storage/` non accessible en écriture, tables manquantes).
+2. Après toute modification du `.env` : `php artisan config:clear && php artisan optimize`.
+3. Depuis le 03/12/2026, une configuration incomplète renvoie une erreur 503 avec sa raison (« le chiffrement des documents n'est pas configuré sur le serveur »…) au lieu d'une erreur 500 muette.
+4. Sinon, la cause exacte est dans `storage/logs/laravel.log` (dernière entrée « production.ERROR ») : `tail -n 60 storage/logs/laravel.log`.
 
 ## Sauvegardes
 

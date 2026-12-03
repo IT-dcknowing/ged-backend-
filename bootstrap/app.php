@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\ServerConfigurationException;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureOrganizationModule;
 use App\Http\Middleware\EnsurePasswordIsChanged;
@@ -87,6 +88,17 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => 'Cette méthode HTTP n\'est pas autorisée pour cette adresse.',
                     'code' => 'METHOD_NOT_ALLOWED',
                 ], 405, $e->getHeaders());
+            }
+        });
+
+        // Configuration du serveur incomplète (clés, extension PHP, stockage) : le détail technique est
+        // journalisé ; l'utilisateur reçoit la raison, sans valeur sensible (ged:diagnostic pour la corriger).
+        $exceptions->render(function (ServerConfigurationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'message' => 'Opération impossible : '.$e->reason.'. Prévenez l\'administrateur de la plateforme.',
+                    'code' => 'SERVER_CONFIGURATION',
+                ], 503);
             }
         });
 
