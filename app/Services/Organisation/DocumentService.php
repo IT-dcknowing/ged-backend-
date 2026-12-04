@@ -118,7 +118,7 @@ class DocumentService
         $scans = [];
 
         foreach ($files as $file) {
-            $this->storage->check($file, $maxBytes);
+            $this->storage->check($file, $maxBytes, (int) $folder->company_id);
             $this->ensureNotDuplicate($folder, (string) $file->getRealPath());
         }
 
@@ -233,6 +233,14 @@ class DocumentService
         }
 
         $source = (string) $file->getRealPath();
+
+        try {
+            $this->storage->check($file, $this->settings->maxBytes((int) $document->company_id), (int) $document->company_id);
+        } catch (ValidationException $e) {
+            // Les contrôles du dépôt parlent de « files » : ici, le champ s'appelle « file ».
+            throw ValidationException::withMessages(['file' => collect($e->errors())->flatten()->first()]);
+        }
+
         $current = $document->currentVersion;
         $identical = $current?->content_hmac !== null
             ? hash_equals((string) $current->content_hmac, $this->cipher->contentHmac($source, (int) $document->company_id))
@@ -243,7 +251,6 @@ class DocumentService
         }
 
         try {
-            $this->storage->check($file, $this->settings->maxBytes((int) $document->company_id));
             $this->ensureNotDuplicate($folder, $source);
         } catch (ValidationException $e) {
             // Les contrôles du dépôt parlent de « files » : ici, le champ s'appelle « file ».

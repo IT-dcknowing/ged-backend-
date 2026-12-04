@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\AuditEvent;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\DocumentResource;
 use App\Http\Resources\DocumentVersionResource;
@@ -12,6 +13,8 @@ use App\Services\Documents\Crypto\DocumentIntegrityException;
 use App\Services\Documents\Processing\ScanResult;
 use App\Services\Organisation\DocumentService;
 use App\Services\Organisation\DocumentStorageService;
+use App\Services\Security\AuditLogger;
+use App\Support\FileFormats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -86,9 +89,9 @@ class DocumentController extends Controller
         $version = $document->currentVersion;
 
         // Fichier Office : aperçu PDF produit par LibreOffice (étape 3, décision T2), s'il existe.
-        $converted = $version !== null && ! DocumentStorageService::previewable($version->mime_type) && $version->preview_status === 'disponible';
+        $converted = $version !== null && ! DocumentStorageService::previewable($version->mime_type, $version->extension) && $version->preview_status === 'disponible';
 
-        if ($version === null || (! DocumentStorageService::previewable($version->mime_type) && ! $converted) || ! $this->storage->exists($version->storage_path)) {
+        if ($version === null || (! DocumentStorageService::previewable($version->mime_type, $version->extension) && ! $converted) || ! $this->storage->exists($version->storage_path)) {
             return response()->json(['message' => 'Aperçu indisponible pour ce format : téléchargez le document.', 'code' => 'PREVIEW_UNAVAILABLE'], 422);
         }
 
@@ -154,13 +157,20 @@ class DocumentController extends Controller
 
         $this->documents->logAccess($document, $request->user(), $download, $download && $version->id !== $document->current_version_id ? $version : null);
 
+        // Contenu actif (HTML, SVG) : toujours livré comme fichier binaire à enregistrer, jamais
+        // interprété par le navigateur dans l'origine de l'application (04/12/2026).
+        $active = ! $converted && FileFormats::isActive((string) $version->extension);
         $headers = $extraHeaders + [
-            'Content-Type' => $converted ? 'application/pdf' : $version->mime_type,
+            'Content-Type' => $converted ? 'application/pdf' : ($active ? 'application/octet-stream' : $version->mime_type),
             'Content-Length' => (string) ($converted ? $version->preview_size_bytes : $version->size_bytes),
             'Content-Disposition' => HeaderUtils::makeDisposition($disposition, $fileName, Str::ascii($fileName) ?: 'document'),
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ];
+
+        if ($download) {
+            $headers['Content-Security-Policy'] ??= "default-src 'none'; sandbox";
+        }
 
         return response()->stream(function () use ($document, $version, $request, $chunks) {
             try {
@@ -193,7 +203,7 @@ class DocumentController extends Controller
 
         // Étape 3 (T4) : valeurs détectées acceptées par l'utilisateur, tracées en plus du journal habituel.
         if ($fromSuggestions) {
-            app(\App\Services\Security\AuditLogger::class)->log(\App\Enums\AuditEvent::DocumentSuggestionsApplied, true, details: [
+            app(AuditLogger::class)->log(AuditEvent::DocumentSuggestionsApplied, true, details: [
                 'document' => $document->auditReference(),
                 'fields' => array_keys($data),
             ], actor: $request->user());

@@ -226,6 +226,7 @@ php artisan ged:diagnostic
 - **Dossier racine du sous-domaine de l'API** (cPanel › Domaines) : il doit pointer vers le dossier `public` de l'application (par exemple `public_html/api-ged/public`), jamais vers le dossier de l'application elle-même, sinon le `.env` et les fichiers stockés seraient accessibles depuis le web.
 - **`GED_DOCUMENT_INDEX_KEY`** : la valeur base64 seule (sans `index:`). Les erreurs de copie courantes (préfixe `index:` ou `base64:`, guillemets, espaces) sont désormais tolérées ; `ged:diagnostic` précise ce qui ne va pas (valeur vide, tronquée, mauvaise longueur). **Ne jamais régénérer `GED_DOCUMENT_KEYS`** : les documents déjà déposés deviendraient illisibles. Régénérer la seule clé d'empreinte (`GED_DOCUMENT_INDEX_KEY`) ne fait perdre aucun document, mais casse la détection des doublons et la recherche dans le contenu jusqu'à la réindexation (`php artisan ged:documents-process --all`).
 - **Erreur 500 sur `PUT /admin/users/{id}/permissions`** : provoquée par une table des permissions pas à jour ; corrigée (la permission manquante est créée) et signalée par `ged:diagnostic`. Le `db:seed` ci-dessus remet la table à jour.
+- **Formats et types de documents** : `migrate --force` ajoute à chaque organisation les types de documents manquants (aucun n'est supprimé). Les formats autorisés se règlent ensuite dans Paramètres › Formats autorisés ; l'extension PHP `zip` (déjà contrôlée par `ged:diagnostic`) sert au contrôle des documents Office.
 
 ## Sauvegardes
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Companies;
 
+use App\Enums\OrganizationType;
 use App\Enums\RoleName;
 use App\Models\Company;
 use App\Models\Department;
@@ -11,6 +12,7 @@ use App\Models\Folder;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Organisation\DocumentReferentialService;
+use App\Support\DocumentTree;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -83,8 +85,13 @@ class EnterpriseOrganizationTest extends TestCase
         $types = DocumentType::withoutGlobalScopes()->where('company_id', $this->acme->id)->pluck('code');
         $this->assertTrue($types->contains('CONTRAT'));
         $this->assertFalse($types->contains('DECL-TVA'));
+        // Tous les types de la plateforme qui ont un dossier dans l'arborescence (04/12/2026) : ceux
+        // de l'entreprise, plus les types du cabinet rangés dans des rubriques internes communes.
         $expected = array_sum(array_map(fn ($category) => count($category[2]), DocumentReferentialService::ENTREPRISE));
-        $this->assertSame($expected, $types->count());
+        $this->assertGreaterThan($expected, $types->count());
+        $this->assertSame($types->count(), $types->unique()->count());
+        $targets = array_column(DocumentTree::targets(OrganizationType::Entreprise), 'key');
+        $this->assertSame([], DocumentType::withoutGlobalScopes()->where('company_id', $this->acme->id)->whereNotIn('target', $targets)->pluck('code')->all());
     }
 
     public function test_cabinet_modules_are_hidden_and_refused_for_an_enterprise(): void

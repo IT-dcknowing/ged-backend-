@@ -18,6 +18,7 @@ use App\Services\Documents\Processing\ClamAvScanner;
 use App\Services\Documents\Processing\FieldSuggester;
 use App\Services\Documents\Processing\MemoryTempDirectory;
 use App\Services\Documents\Processing\ScanResult;
+use App\Services\Documents\Processing\TextExtractor;
 use App\Services\Documents\Processing\VirusScanner;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
@@ -27,6 +28,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
+use Tests\Support\OfficeFiles;
 use Tests\TestCase;
 
 /**
@@ -235,7 +237,7 @@ class DocumentProcessingTest extends TestCase
 
     public function test_office_files_get_an_encrypted_pdf_preview_only_with_a_memory_directory(): void
     {
-        $docx = "PK\x03\x04".random_bytes(200);
+        $docx = OfficeFiles::docx('contrat '.uniqid());
 
         // Sans dossier en mémoire vive : pas de conversion (T2).
         config(['processing.libreoffice.binary' => [PHP_BINARY, base_path('tests/Fixtures/processing/fake-soffice.php')]]);
@@ -255,7 +257,7 @@ class DocumentProcessingTest extends TestCase
         config(['processing.memory_tmp' => $memory, 'processing.memory_tmp_trusted' => true]);
 
         try {
-            $document = $this->deposit(UploadedFile::fake()->createWithContent('mission.docx', "PK\x03\x04".random_bytes(300)));
+            $document = $this->deposit(UploadedFile::fake()->createWithContent('mission.docx', OfficeFiles::docx('mission '.uniqid())));
             $version = $this->version($document);
 
             $this->assertSame('disponible', $version->preview_status);
@@ -315,7 +317,7 @@ class DocumentProcessingTest extends TestCase
     /** SQLite ne contrôle pas les longueurs : chaque statut doit tenir dans sa colonne MySQL (30). */
     public function test_every_processing_status_fits_its_column(): void
     {
-        $statuses = (new \ReflectionClass(\App\Services\Documents\Processing\TextExtractor::class))->getConstants();
+        $statuses = (new \ReflectionClass(TextExtractor::class))->getConstants();
         $statuses = array_filter($statuses, 'is_string');
 
         foreach ([...$statuses, 'en_attente', 'disponible', 'indisponible', 'erreur'] as $status) {

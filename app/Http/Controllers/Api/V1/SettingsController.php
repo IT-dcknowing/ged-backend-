@@ -15,6 +15,7 @@ use App\Services\Organisation\DocumentStorageService;
 use App\Services\Organisation\StorageQuotaService;
 use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
+use App\Support\FileFormats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -27,9 +28,6 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  */
 class SettingsController extends Controller
 {
-    /** Formats refusés (décision Q-04), affichés en lecture seule. */
-    public const REFUSED = ['EXE', 'BAT', 'CMD', 'COM', 'MSI', 'JS', 'VBS', 'PS1', 'SH', 'DOCM', 'XLSM', 'PPTM', 'SVG', 'HTML', 'ZIP', 'RAR', '7Z'];
-
     public function __construct(
         private readonly CompanySettingsService $settings,
         private readonly AuditLogger $audit,
@@ -55,8 +53,10 @@ class SettingsController extends Controller
             'deposit' => [
                 'max_cap_mb' => intdiv(DocumentStorageService::MAX_BYTES, 1024 * 1024),
                 'max_files' => 20,
-                'allowed' => array_map('strtoupper', array_keys(DocumentStorageService::ALLOWED)),
-                'refused' => self::REFUSED,
+                // Formats (04/12/2026) : chaque format du catalogue, autorisé ou refusé par l'organisation ;
+                // les programmes et scripts sont toujours refusés et ne peuvent pas être déplacés.
+                'formats' => $this->formats((int) $user->company_id),
+                'forbidden' => array_map('strtoupper', FileFormats::FORBIDDEN),
                 'antivirus' => 'Analyse ClamAV prévue en production ; en local, les fichiers sont marqués « Non analysé ».',
             ],
             // Quota de stockage (décision B4) : espace utilisé en clair, quota fixé par la plateforme.
@@ -105,6 +105,21 @@ class SettingsController extends Controller
             'data' => ['id' => $category->id, 'code' => $category->code, 'name' => $category->name, 'types' => $category->types()->count()],
             'message' => 'Catégorie renommée.',
         ]);
+    }
+
+    /**
+     * @return list<array{ext: string, label: string, allowed: bool, active: bool}>
+     */
+    private function formats(int $companyId): array
+    {
+        $allowed = app(DocumentStorageService::class)->allowedFormats($companyId);
+
+        return array_map(fn (string $ext) => [
+            'ext' => $ext,
+            'label' => FileFormats::CATALOGUE[$ext][0],
+            'allowed' => in_array($ext, $allowed, true),
+            'active' => FileFormats::isActive($ext),
+        ], array_keys(FileFormats::CATALOGUE));
     }
 
     /**

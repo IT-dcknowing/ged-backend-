@@ -257,7 +257,9 @@ class MultiCompanyTest extends TestCase
 
         $companyId = $response->json('data.id');
         $this->assertSame(8, Folder::withoutGlobalScopes()->where('company_id', $companyId)->whereNull('parent_id')->count());
-        $this->assertSame(39, DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->count());
+        // 39 types du cabinet, plus les types de l'entreprise rangés dans les rubriques du cabinet (04/12/2026).
+        $this->assertSame(54, DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->count());
+        $this->assertTrue(DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->where('code', 'DEVIS')->exists());
         // Départements par défaut d'un cabinet (02/12/2026).
         $this->assertSame(['AUDIT', 'COMPTA', 'FISCAL', 'JURIDIQUE', 'SOCIAL'], Department::withoutGlobalScopes()->where('company_id', $companyId)->orderBy('code')->pluck('code')->all());
         $this->assertSame(

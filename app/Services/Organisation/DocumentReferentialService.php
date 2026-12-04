@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\DocumentCategory;
 use App\Models\DocumentType;
 use App\Models\Scopes\CompanyScope;
+use App\Support\DocumentTree;
 
 /**
  * Types du dépôt guidé (décision X3 du 29/11/2026, maquette du module documents).
@@ -138,34 +139,57 @@ class DocumentReferentialService
     ];
 
     /**
-     * Crée la liste pour une compagnie (sans toucher aux catégories et types déjà présents), selon
-     * la nature de l'organisation (cabinet ou entreprise).
+     * Crée la liste pour une compagnie (sans toucher aux catégories et types déjà présents).
+     *
+     * Depuis le 04/12/2026, chaque organisation reçoit TOUS les types de la plateforme dont le dossier
+     * de rangement existe dans son arborescence : d'abord le référentiel de sa nature (cabinet ou
+     * entreprise), puis les types de l'autre référentiel qui y trouvent leur place (par exemple les
+     * contrats ou le courrier pour un cabinet). Un type sans dossier possible n'est jamais créé.
      */
     public function seedForCompany(int $companyId): void
     {
-        $position = 0;
-        $type = Company::query()->whereKey($companyId)->first()?->organizationType();
-        $referential = $type === OrganizationType::Entreprise ? self::ENTREPRISE : self::REFERENTIAL;
+        $type = Company::query()->whereKey($companyId)->first()?->organizationType() ?? OrganizationType::Cabinet;
+        [$primary, $secondary] = $type === OrganizationType::Entreprise
+            ? [self::ENTREPRISE, self::REFERENTIAL]
+            : [self::REFERENTIAL, self::ENTREPRISE];
+        $targets = array_column(DocumentTree::targets($type), 'key');
+        $position = (int) DocumentType::withoutGlobalScope(CompanyScope::class)->where('company_id', $companyId)->max('position');
+        $position = $position > 0 ? $position + 1 : 0;
 
-        foreach ($referential as $code => [$name, $space, $types]) {
-            $category = DocumentCategory::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
-                ['company_id' => $companyId, 'code' => $code],
-                ['name' => $name],
-            );
+        foreach ([$primary, $secondary] as $index => $referential) {
+            foreach ($referential as $code => [$name, $space, $types]) {
+                $types = array_values(array_filter($types, fn (array $t) => in_array($t[2], $targets, true)));
 
-            foreach ($types as [$typeCode, $typeName, $target, $requiresValidation, $cabinetOnly]) {
-                DocumentType::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
-                    ['company_id' => $companyId, 'code' => $typeCode],
-                    [
+                if ($types === []) {
+                    continue;
+                }
+
+                $category = DocumentCategory::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
+                    ['company_id' => $companyId, 'code' => $code],
+                    ['name' => $name],
+                );
+
+                foreach ($types as [$typeCode, $typeName, $target, $requiresValidation, $cabinetOnly]) {
+                    $existing = DocumentType::withoutGlobalScope(CompanyScope::class)
+                        ->where('company_id', $companyId)->where('code', $typeCode)->exists();
+
+                    if ($existing) {
+                        continue;
+                    }
+
+                    DocumentType::withoutGlobalScope(CompanyScope::class)->forceCreate([
+                        'company_id' => $companyId,
+                        'code' => $typeCode,
                         'document_category_id' => $category->id,
-                        'space' => $space,
+                        // Type venu de l'autre référentiel : son espace suit son dossier de rangement.
+                        'space' => $index === 0 ? $space : (str_starts_with($target, 'cab/') ? 'cabinet' : 'client'),
                         'name' => $typeName,
                         'target' => $target,
                         'cabinet_only' => $cabinetOnly,
                         'position' => $position++,
                         'requires_validation' => $requiresValidation,
-                    ],
-                );
+                    ]);
+                }
             }
         }
     }

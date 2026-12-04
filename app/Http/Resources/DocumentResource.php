@@ -60,8 +60,8 @@ class DocumentResource extends JsonResource
                 // Étape 3 (T2) : un fichier Office converti en PDF s'affiche dans la visionneuse ;
                 // un fichier infecté jamais.
                 'previewable' => $version->scan_status !== 'infecte'
-                    && (DocumentStorageService::previewable($version->mime_type) || $version->preview_status === 'disponible'),
-                'preview_converted' => ! DocumentStorageService::previewable($version->mime_type) && $version->preview_status === 'disponible',
+                    && (DocumentStorageService::previewable($version->mime_type, $version->extension) || $version->preview_status === 'disponible'),
+                'preview_converted' => ! DocumentStorageService::previewable($version->mime_type, $version->extension) && $version->preview_status === 'disponible',
                 'text_status' => $version->text_status,
             ] : null,
             // Étape 3 (T4) : valeurs détectées dans le texte, différentes de la fiche, à accepter ou non.

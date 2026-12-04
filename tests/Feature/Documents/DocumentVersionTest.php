@@ -108,7 +108,7 @@ class DocumentVersionTest extends TestCase
         $this->actingAs($manager)->post("/api/v1/documents/{$id}/versions", ['note' => 'Sans fichier joint'], ['Accept' => 'application/json'])
             ->assertUnprocessable()->assertJsonValidationErrors(['file']);
         $this->addVersion($manager, $id, $this->pdf('version 1'))->assertUnprocessable()->assertJsonValidationErrors(['file' => 'identique']);
-        $this->addVersion($manager, $id, UploadedFile::fake()->createWithContent('page.html', '<html><body>x</body></html>'))
+        $this->addVersion($manager, $id, UploadedFile::fake()->createWithContent('outil.js', 'alert(1);'))
             ->assertUnprocessable()->assertJsonValidationErrors(['file' => 'Format refusé']);
 
         $this->assertSame(1, Document::query()->find($id)->versions_count);

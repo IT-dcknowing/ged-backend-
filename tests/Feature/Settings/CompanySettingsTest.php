@@ -67,9 +67,13 @@ class CompanySettingsTest extends TestCase
         $this->assertSame(['manage' => false, 'documentary' => true], $data['can']);
         $this->assertSame(500, $data['settings']['deposit.max_mb']);
         $this->assertSame(0, $data['settings']['archive.delay_years']);
-        $this->assertContains('PDF', $data['deposit']['allowed']);
-        $this->assertContains('ZIP', $data['deposit']['refused']);
-        $this->assertCount(39, $data['types']);
+        $formats = collect($data['deposit']['formats'])->keyBy('ext');
+        $this->assertTrue($formats['pdf']['allowed']);
+        $this->assertTrue($formats['zip']['allowed']);
+        $this->assertFalse($formats['rar']['allowed']);
+        $this->assertTrue($formats['html']['active']);
+        $this->assertContains('EXE', $data['deposit']['forbidden']);
+        $this->assertCount(54, $data['types']);
         $this->assertNotEmpty($data['types'][0]['category']['name']);
         $this->assertNotEmpty($data['categories']);
         $this->assertContains('perm/jur', array_column($data['targets'], 'key'));

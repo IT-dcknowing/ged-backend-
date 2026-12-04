@@ -6,6 +6,8 @@ use App\Exceptions\ServerConfigurationException;
 use App\Models\DocumentVersion;
 use App\Services\Documents\Crypto\DocumentCipher;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
+use App\Support\FileFormats;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -17,7 +19,8 @@ use Illuminate\Validation\ValidationException;
  * - Disque privé `local` (storage/app/private) : aucun fichier n'est servi directement, tout
  *   passe par l'API après contrôle des droits.
  * - Nom technique aléatoire, rangé par compagnie ; le nom lisible est en base.
- * - Liste blanche Q-04, 500 Mo au plus. Le contenu réel est contrôlé (type MIME détecté).
+ * - Formats autorisés par l'organisation dans un catalogue (exécutables toujours refusés), 500 Mo
+ *   au plus. Le contenu réel est contrôlé (type MIME détecté et structure des fichiers Office).
  */
 class DocumentStorageService
 {
@@ -25,24 +28,7 @@ class DocumentStorageService
 
     public const MAX_BYTES = 500 * 1024 * 1024;
 
-    /** Extension => types MIME acceptés (détectés sur le contenu). */
-    public const ALLOWED = [
-        'pdf' => ['application/pdf'],
-        'jpg' => ['image/jpeg'],
-        'jpeg' => ['image/jpeg'],
-        'png' => ['image/png'],
-        'tif' => ['image/tiff'],
-        'tiff' => ['image/tiff'],
-        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream'],
-        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream'],
-        'doc' => ['application/msword', 'application/vnd.ms-office', 'application/CDFV2', 'application/x-ole-storage', 'application/octet-stream'],
-        'xls' => ['application/vnd.ms-excel', 'application/vnd.ms-office', 'application/CDFV2', 'application/x-ole-storage', 'application/octet-stream'],
-        'odt' => ['application/vnd.oasis.opendocument.text', 'application/zip'],
-        'ods' => ['application/vnd.oasis.opendocument.spreadsheet', 'application/zip'],
-        'csv' => ['text/csv', 'text/plain', 'application/csv'],
-        'txt' => ['text/plain'],
-    ];
-
+    /** Formats : App\Support\FileFormats (catalogue, formats interdits, réglage de chaque organisation). */
     public function __construct(private readonly DocumentCipher $cipher) {}
 
     /**
@@ -54,7 +40,7 @@ class DocumentStorageService
      */
     public function store(UploadedFile $file, int $companyId): array
     {
-        $extension = $this->check($file);
+        $extension = $this->check($file, null, $companyId);
         $mime = $this->detectMime($file);
         $source = (string) $file->getRealPath();
         $hmac = $this->cipher->contentHmac($source, $companyId);
@@ -275,17 +261,19 @@ class DocumentStorageService
     /**
      * Retourne l'extension (en minuscules) si le fichier est accepté.
      */
-    public function check(UploadedFile $file, ?int $maxBytes = null): string
+    public function check(UploadedFile $file, ?int $maxBytes = null, ?int $companyId = null): string
     {
         if (! $file->isValid()) {
             throw ValidationException::withMessages(['files' => 'Le fichier n\'a pas pu être reçu.']);
         }
 
         $extension = strtolower($file->getClientOriginalExtension());
+        // Formats autorisés par l'organisation (Paramètres, 04/12/2026), toujours pris dans le catalogue.
+        $allowed = $this->allowedFormats($companyId);
 
-        if (! array_key_exists($extension, self::ALLOWED)) {
+        if (in_array($extension, FileFormats::FORBIDDEN, true) || ! in_array($extension, $allowed, true)) {
             throw ValidationException::withMessages([
-                'files' => "Format refusé (.{$extension}). Formats acceptés : PDF, JPG, PNG, TIFF, DOCX, XLSX, DOC, XLS, ODT, ODS, CSV, TXT.",
+                'files' => "Format refusé (.{$extension}). Formats acceptés : ".implode(', ', array_map('strtoupper', $allowed)).'.',
             ]);
         }
 
@@ -300,9 +288,16 @@ class DocumentStorageService
             throw ValidationException::withMessages(['files' => 'Le fichier est vide.']);
         }
 
-        if (! in_array($this->detectMime($file), self::ALLOWED[$extension], true)) {
+        if (! in_array($this->detectMime($file), FileFormats::CATALOGUE[$extension][1], true)
+            || ($problem = $this->structureProblem((string) $file->getRealPath(), $extension)) === 'mismatch') {
             throw ValidationException::withMessages([
                 'files' => "Le contenu du fichier ne correspond pas à son extension (.{$extension}).",
+            ]);
+        }
+
+        if ($problem === 'macros') {
+            throw ValidationException::withMessages([
+                'files' => "Ce fichier contient des macros : il doit porter l'extension ".strtoupper(rtrim($extension, 'x')).'M (format avec macros).',
             ]);
         }
 
@@ -310,10 +305,82 @@ class DocumentStorageService
     }
 
     /**
+     * Formats autorisés d'une organisation (réglage « deposit.formats »), sans jamais un format interdit.
+     *
+     * @return list<string>
+     */
+    public function allowedFormats(?int $companyId): array
+    {
+        $formats = $companyId === null
+            ? FileFormats::DEFAULT_ALLOWED
+            : (array) app(CompanySettingsService::class)->get('deposit.formats', $companyId);
+
+        return array_values(array_diff(FileFormats::normalize($formats), FileFormats::FORBIDDEN));
+    }
+
+    /**
+     * Contrôle de la structure réelle (04/12/2026), au-delà du type MIME :
+     * - document Office récent (DOCX, XLSX, PPTX et versions avec macros) : archive contenant
+     *   « [Content_Types].xml » et le dossier du logiciel (word/, xl/, ppt/) ; un fichier avec
+     *   macros (vbaProject.bin) doit porter l'extension avec macros (DOCM, XLSM, PPTM) ;
+     * - OpenDocument : fichier « mimetype » de l'archive ;
+     * - Word ou Excel 97-2003 : signature OLE en début de fichier.
+     * Une simple archive ZIP renommée en .docx n'est donc plus acceptée.
+     *
+     * @return 'mismatch'|'macros'|null
+     */
+    private function structureProblem(string $path, string $extension): ?string
+    {
+        if (in_array($extension, ['doc', 'xls'], true)) {
+            $handle = fopen($path, 'rb');
+            $head = $handle ? (string) fread($handle, 8) : '';
+            if ($handle) {
+                fclose($handle);
+            }
+
+            return $head === "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" ? null : 'mismatch';
+        }
+
+        $isOoxml = array_key_exists($extension, FileFormats::OOXML_PARTS);
+        if ((! $isOoxml && ! in_array($extension, ['odt', 'ods'], true)) || ! class_exists(\ZipArchive::class)) {
+            return null;
+        }
+
+        $zip = new \ZipArchive;
+        if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
+            return 'mismatch';
+        }
+
+        try {
+            if (! $isOoxml) {
+                $expected = $extension === 'odt' ? 'application/vnd.oasis.opendocument.text' : 'application/vnd.oasis.opendocument.spreadsheet';
+
+                return trim((string) $zip->getFromName('mimetype')) === $expected ? null : 'mismatch';
+            }
+
+            $hasPart = false;
+            $hasMacros = false;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = (string) $zip->getNameIndex($i);
+                $hasPart = $hasPart || str_starts_with($name, FileFormats::OOXML_PARTS[$extension]);
+                $hasMacros = $hasMacros || str_ends_with(strtolower($name), 'vbaproject.bin');
+            }
+
+            if ($zip->locateName('[Content_Types].xml') === false || ! $hasPart) {
+                return 'mismatch';
+            }
+
+            return $hasMacros && ! in_array($extension, FileFormats::MACRO_ENABLED, true) ? 'macros' : null;
+        } finally {
+            $zip->close();
+        }
+    }
+
+    /**
      * Dossier de la compagnie sur le disque privé ; un échec (droits d'écriture) est une erreur
      * de configuration du serveur, signalée comme telle.
      */
-    private function ensureDirectory(\Illuminate\Filesystem\FilesystemAdapter $disk, int $companyId): void
+    private function ensureDirectory(FilesystemAdapter $disk, int $companyId): void
     {
         $error = null;
 
@@ -355,10 +422,15 @@ class DocumentStorageService
     }
 
     /**
-     * Les formats qu'un navigateur affiche sans risque dans la visionneuse.
+     * Les formats qu'un navigateur affiche sans risque dans la visionneuse. Un contenu actif
+     * (HTML, SVG) ne l'est jamais, même détecté comme du texte : téléchargement seulement.
      */
-    public static function previewable(string $mime): bool
+    public static function previewable(string $mime, ?string $extension = null): bool
     {
+        if ($extension !== null && FileFormats::isActive($extension)) {
+            return false;
+        }
+
         return in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'text/plain', 'text/csv'], true);
     }
 }

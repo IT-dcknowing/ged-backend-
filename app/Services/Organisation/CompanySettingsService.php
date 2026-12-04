@@ -7,6 +7,7 @@ use App\Enums\PermissionName;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
 use App\Support\CurrentCompany;
+use App\Support\FileFormats;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -14,16 +15,18 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 /**
  * Réglages d'une compagnie (maquette : vSettings, décisions S1 à S4 du 30/11/2026).
  *
- * - Dépôt (settings.documentary) : taille maximale par fichier (plafond Q-04 : 500 Mo), dépôt multiple.
+ * - Dépôt (settings.documentary) : taille maximale par fichier (plafond : 500 Mo), dépôt multiple,
+ *   formats autorisés (choisis dans le catalogue App\Support\FileFormats, exécutables toujours refusés).
  * - Archivage (settings.documentary) : délai avant proposition, compté depuis la fin de l'exercice.
  * - Notifications (settings.manage) : enregistrées dès maintenant, appliquées par le module Notifications.
  */
 class CompanySettingsService
 {
-    /** Clé => [valeur par défaut, valeurs admises (null : booléen), permission requise]. */
+    /** Clé => [valeur par défaut, valeurs admises (null : booléen ; 'formats' : liste du catalogue), permission requise]. */
     public const DEFINITIONS = [
         'deposit.max_mb' => [500, [25, 50, 100, 200, 500], PermissionName::SettingsDocumentary],
         'deposit.multiple' => [true, null, PermissionName::SettingsDocumentary],
+        'deposit.formats' => [FileFormats::DEFAULT_ALLOWED, 'formats', PermissionName::SettingsDocumentary],
         'archive.delay_years' => [0, [0, 1, 5, 7, 10], PermissionName::SettingsDocumentary],
         'notify.deposit' => [true, null, PermissionName::SettingsManage],
         'notify.validation' => [true, null, PermissionName::SettingsManage],
@@ -88,6 +91,17 @@ class CompanySettingsService
                 throw new AccessDeniedHttpException('Ce réglage n\'est pas modifiable avec votre profil.');
             }
 
+            if ($allowed === 'formats') {
+                $problem = $this->formatsProblem($value);
+                if ($problem !== null) {
+                    $errors[$key] = $problem;
+                } else {
+                    $changes[$key] = FileFormats::normalize($value);
+                }
+
+                continue;
+            }
+
             if ($allowed === null ? ! is_bool($value) : ! in_array($value, $allowed, true)) {
                 $errors[$key] = $allowed === null ? 'Valeur attendue : oui ou non.' : 'Valeur non admise ('.implode(', ', $allowed).').';
             }
@@ -114,5 +128,29 @@ class CompanySettingsService
         }
 
         return $this->all($companyId);
+    }
+
+    /**
+     * Liste de formats : extensions du catalogue uniquement, au moins une, jamais un format interdit.
+     */
+    private function formatsProblem(mixed $value): ?string
+    {
+        if (! is_array($value) || ! array_is_list($value) || $value === []) {
+            return 'Choisissez au moins un format autorisé.';
+        }
+
+        foreach ($value as $extension) {
+            $extension = is_string($extension) ? strtolower(trim($extension, " .\t")) : '';
+
+            if (in_array($extension, FileFormats::FORBIDDEN, true)) {
+                return 'Le format .'.$extension.' est toujours refusé (programme ou script).';
+            }
+
+            if (! array_key_exists($extension, FileFormats::CATALOGUE)) {
+                return 'Format inconnu'.($extension === '' ? '' : ' (.'.$extension.')').'.';
+            }
+        }
+
+        return null;
     }
 }

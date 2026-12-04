@@ -12,7 +12,9 @@ use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\Documents\Processing\TextIndex;
+use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentReferentialService;
+use App\Services\Organisation\DocumentStorageService;
 use App\Services\Organisation\FolderService;
 use App\Support\DocumentTree;
 use Illuminate\Http\JsonResponse;
@@ -127,7 +129,11 @@ class ExplorerController extends Controller
             'target' => $t->target,
             'cabinet_only' => (bool) $t->cabinet_only,
             'requires_validation' => (bool) $t->requires_validation,
-        ])->values()]);
+        ])->values(),
+            // Formats acceptés par l'organisation (Paramètres) : rappel affiché dans le dépôt.
+            'formats' => app(DocumentStorageService::class)->allowedFormats((int) $user->company_id),
+            'max_mb' => min(intdiv(app(CompanySettingsService::class)->maxBytes((int) $user->company_id), 1024 * 1024), intdiv(DocumentStorageService::MAX_BYTES, 1024 * 1024)),
+        ]);
     }
 
     /**
