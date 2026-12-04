@@ -50,7 +50,7 @@ class SettingsController extends Controller
             'targets' => DocumentTree::targets($user->company?->organizationType()),
             'naming' => [
                 'pattern' => 'AAAA-MM-JJ_PROPRIETAIRE_TYPE_TIERS_LIBELLE.ext',
-                'rules' => 'Propriétaire : code du client, ou CAB pour l\'Espace Cabinet. Tiers : « Divers » s\'il n\'est pas renseigné. Accents translittérés, espaces remplacés par des tirets ; suffixe « -2 » si le nom existe déjà dans le dossier (X4).',
+                'rules' => 'Propriétaire : code du client, ou CAB pour l\'Espace Cabinet. Tiers : « Divers » s\'il n\'est pas renseigné. Accents translittérés, espaces remplacés par des tirets ; suffixe « -2 » si le nom existe déjà dans le dossier.',
             ],
             'deposit' => [
                 'max_cap_mb' => intdiv(DocumentStorageService::MAX_BYTES, 1024 * 1024),

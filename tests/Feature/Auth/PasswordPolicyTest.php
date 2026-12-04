@@ -38,7 +38,7 @@ class PasswordPolicyTest extends TestCase
     public static function weakPasswords(): array
     {
         return [
-            'C1 moins de 10 caractères' => ['Abcdefg12', 'au moins 10 caractères'],
+            'C1 moins de 8 caractères' => ['Abcde12', 'au moins 8 caractères'],
             'C2 sans majuscule' => ['abcdefgh12', 'au moins une lettre majuscule'],
             'C2 sans minuscule' => ['ABCDEFGH12', 'au moins une lettre minuscule'],
             'C2 sans chiffre' => ['Abcdefghij', 'au moins un chiffre'],

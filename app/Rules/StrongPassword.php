@@ -12,7 +12,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
  */
 class StrongPassword implements ValidationRule
 {
-    public const MIN_LENGTH = 10;
+    public const MIN_LENGTH = 8;
 
     public const MAX_LENGTH = 64;
 

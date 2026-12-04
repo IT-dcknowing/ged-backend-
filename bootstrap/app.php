@@ -2,6 +2,7 @@
 
 use App\Exceptions\ServerConfigurationException;
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureOrganizationMember;
 use App\Http\Middleware\EnsureOrganizationModule;
 use App\Http\Middleware\EnsurePasswordIsChanged;
 use App\Http\Middleware\SingleTransactionWrites;
@@ -9,11 +10,14 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -35,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'account.active' => EnsureAccountIsActive::class,
             'password.changed' => EnsurePasswordIsChanged::class,
             'organization.modules' => EnsureOrganizationModule::class,
+            'organization.member' => EnsureOrganizationMember::class,
             'permission' => PermissionMiddleware::class,
         ]);
     })
@@ -96,7 +101,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (ServerConfigurationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
                 return response()->json([
-                    'message' => 'Opération impossible : '.$e->reason.'. Prévenez l\'administrateur de la plateforme.',
+                    'message' => $e->userMessage(),
                     'code' => 'SERVER_CONFIGURATION',
                 ], 503);
             }
@@ -109,5 +114,25 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'TOO_MANY_REQUESTS',
                 ], 429, $e->getHeaders());
             }
+        });
+
+        // Toute autre erreur (04/12/2026) : message générique, détail complet dans storage/logs.
+        // En production, jamais de classe, de chemin, de trace, de requête SQL ni de configuration
+        // dans la réponse, même si APP_DEBUG est resté à true par erreur. Le détail n'est montré
+        // qu'en développement local avec APP_DEBUG=true.
+        $exceptions->render(function (Throwable $e, Request $request) use ($isApi) {
+            if (! $isApi($request)
+                || $e instanceof HttpExceptionInterface
+                || $e instanceof HttpResponseException
+                || $e instanceof AuthenticationException
+                || $e instanceof ValidationException
+                || (config('app.debug') && ! app()->isProduction())) {
+                return null;
+            }
+
+            return response()->json([
+                'message' => 'Une erreur est survenue sur le serveur. Veuillez réessayer ; si le problème persiste, contactez l\'administrateur.',
+                'code' => 'SERVER_ERROR',
+            ], 500);
         });
     })->create();

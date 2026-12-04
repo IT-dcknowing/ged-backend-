@@ -163,6 +163,6 @@ class HeaderTest extends TestCase
         // Le collaborateur ne voit que les clients de son département.
         $this->assertSame([], $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=atlas')->json('clients'));
         $this->actingAs($ged)->getJson('/api/v1/search?q=t')->assertUnprocessable();
-        $this->assertSame([], $this->actingAs($this->makeUser(RoleName::SuperAdmin))->getJson('/api/v1/search?q=kanga')->json('clients'));
+        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->getJson('/api/v1/search?q=kanga')->assertForbidden();
     }
 }

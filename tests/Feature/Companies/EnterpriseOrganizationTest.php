@@ -189,7 +189,14 @@ class EnterpriseOrganizationTest extends TestCase
         $this->assertSame(0, collect($data['departments'])->firstWhere('code', 'ACH')['documents']);
         $this->assertStringNotContainsString('exercice', mb_strtolower(json_encode($data['alerts'])));
 
+        // Collaborateur (04/12/2026) : ni « Services actifs », ni la liste des autres services.
+        $this->newBrowser();
+        $collaborator = $this->actingAs($this->member(RoleName::Collaborator, 'FIN'))->getJson('/api/v1/dashboard')->assertOk()->json('data');
+        $this->assertNotContains('services', collect($collaborator['kpis'])->pluck('key')->all());
+        $this->assertSame(['FIN'], collect($collaborator['departments'])->pluck('code')->all());
+
         // Un cabinet garde ses indicateurs clients et exercices.
+        $this->newBrowser();
         $cabinet = $this->actingAs($this->makeUser(RoleName::CompanyAdmin))->getJson('/api/v1/dashboard')->assertOk()->json('data');
         $this->assertContains('clients', collect($cabinet['kpis'])->pluck('key')->all());
     }

@@ -229,9 +229,18 @@ class MultiCompanyTest extends TestCase
         $this->clientOf($this->dck, 'CLI-0001', 'CLIENT DCK');
         $platform = $this->makeUser(RoleName::SuperAdmin);
 
-        $this->actingAs($platform)->getJson('/api/v1/clients')->assertOk()->assertJsonCount(0, 'data');
-        $this->actingAs($platform)->getJson('/api/v1/folders')->assertOk()->assertJsonCount(0, 'data');
+        // Fonctions des organisations refusées côté serveur, même appelées directement (04/12/2026).
+        foreach (['/api/v1/clients', '/api/v1/folders', '/api/v1/departments', '/api/v1/exercises', '/api/v1/explorer/tree?space=cabinet', '/api/v1/validations', '/api/v1/settings', '/api/v1/search?q=client'] as $uri) {
+            $this->actingAs($platform)->getJson($uri)->assertForbidden()->assertJsonPath('code', 'ORGANIZATION_REQUIRED');
+        }
         $this->actingAs($platform)->postJson('/api/v1/clients', ['name' => 'Client', 'department_ids' => [1]])->assertForbidden();
+        $this->actingAs($platform)->postJson('/api/v1/departments', ['name' => 'Département Géographique'])->assertForbidden();
+        $this->assertSame(0, Department::withoutGlobalScopes()->where('name', 'Département Géographique')->count());
+
+        // Ses fonctions d'administration de la plateforme restent ouvertes.
+        foreach (['/api/v1/companies', '/api/v1/admin/users', '/api/v1/admin/roles', '/api/v1/admin/audit-logs', '/api/v1/dashboard'] as $uri) {
+            $this->actingAs($platform)->getJson($uri)->assertOk();
+        }
     }
 
     public function test_the_super_administrator_creates_a_company_with_its_tree_and_referentials(): void

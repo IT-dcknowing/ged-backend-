@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Enums\AuditEvent;
+use App\Enums\PermissionName;
+use App\Enums\RoleName;
 use App\Models\AuditLog;
 
 /**
@@ -81,7 +83,23 @@ class AuditLogPresenter
      */
     public static function details(AuditLog $log): array
     {
-        return array_diff_key($log->details ?? [], array_flip(self::HIDDEN_KEYS));
+        return self::readable(array_diff_key($log->details ?? [], array_flip(self::HIDDEN_KEYS)));
+    }
+
+    /**
+     * Identifiants internes des permissions (documents.upload…) remplacés par leur intitulé
+     * (04/12/2026) : le journal enregistre l'identifiant, l'écran montre un libellé compréhensible.
+     *
+     * @param  array<array-key, mixed>  $details
+     * @return array<array-key, mixed>
+     */
+    private static function readable(array $details): array
+    {
+        return array_map(fn ($value) => match (true) {
+            is_array($value) => self::readable($value),
+            is_string($value) => PermissionName::tryFrom($value)?->label() ?? RoleName::tryFrom($value)?->label() ?? $value,
+            default => $value,
+        }, $details);
     }
 
     /**

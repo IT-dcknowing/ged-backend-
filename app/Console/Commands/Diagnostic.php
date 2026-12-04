@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\PermissionName;
 use App\Services\Documents\Crypto\KeyProvider;
 use App\Services\Organisation\DocumentStorageService;
 use Illuminate\Console\Command;
@@ -35,7 +36,7 @@ class Diagnostic extends Command
         foreach (['openssl', 'fileinfo', 'mbstring', 'pdo_mysql', 'zip'] as $extension) {
             $this->check(extension_loaded($extension), "Extension {$extension}", "Activez l'extension « {$extension} » (cPanel : Sélecteur de version PHP › Extensions).");
         }
-        $this->check(extension_loaded('sodium'), 'Extension sodium', "Recommandée (effacement des clés en mémoire) : activez « sodium » si possible.", warning: true);
+        $this->check(extension_loaded('sodium'), 'Extension sodium', 'Recommandée (effacement des clés en mémoire) : activez « sodium » si possible.', warning: true);
         $this->check(in_array('aes-256-gcm', openssl_get_cipher_methods(), true), 'Chiffrement AES-256-GCM disponible', 'OpenSSL ne propose pas aes-256-gcm : mettez à jour OpenSSL / PHP.');
 
         $this->section('Envoi des fichiers (php.ini)');
@@ -86,6 +87,22 @@ class Diagnostic extends Command
             $this->check(false, 'Connexion à la base', $e->getMessage());
         }
         $this->check(true, 'File de tâches : '.config('queue.default'), '');
+
+        $this->section('Sécurité et accès (04/12/2026)');
+        $production = app()->isProduction();
+        $this->check(! ($production && config('app.debug')), 'Mode débogage '.(config('app.debug') ? 'activé' : 'désactivé'), 'APP_DEBUG=true en production : mettez APP_DEBUG=false dans le .env, puis « php artisan config:clear && php artisan optimize ».');
+        $this->check(! $production || str_starts_with((string) config('app.url'), 'https://'), 'APP_URL = '.config('app.url'), 'En production, APP_URL doit commencer par https://.', warning: true);
+        try {
+            $missing = array_values(array_diff(
+                array_map(fn (PermissionName $p) => $p->value, PermissionName::cases()),
+                DB::table(config('permission.table_names.permissions'))->where('guard_name', 'web')->pluck('name')->all(),
+            ));
+            $this->check($missing === [], 'Permissions à jour dans la base', count($missing).' permission(s) absente(s) ('.implode(', ', $missing).') : lancez « php artisan db:seed --class=RolesAndPermissionsSeeder --force ».');
+        } catch (Throwable $e) {
+            $this->check(false, 'Permissions dans la base', $e->getMessage());
+        }
+        $origins = (array) config('cors.allowed_origins');
+        $this->check($origins !== [], 'Origines autorisées (CORS) : '.($origins === [] ? 'aucune' : implode(', ', $origins)), 'Renseignez FRONTEND_URL (ou CORS_ALLOWED_ORIGINS) avec l\'adresse exacte de l\'interface, puis « php artisan config:clear ».', warning: true);
 
         $this->section('Antivirus');
         if (config('processing.clamav.enabled')) {

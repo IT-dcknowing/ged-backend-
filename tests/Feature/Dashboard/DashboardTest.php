@@ -88,7 +88,8 @@ class DashboardTest extends TestCase
         $this->assertSame(2, $kpis['clients']);
         $this->assertSame(1, $kpis['active_exercises']);
         $this->assertSame(0, $kpis['closed_exercises']);
-        $this->assertSame(0, collect($data['departments'])->pluck('clients', 'code')['DEP-02']);
+        // Seul son département est listé (04/12/2026) : les autres ne sont plus nommés.
+        $this->assertSame(['DEP-01'], collect($data['departments'])->pluck('code')->all());
         // Pas de journal sans la permission journal.view.
         $this->assertNull($data['activity']);
     }

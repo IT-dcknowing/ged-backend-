@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Rules\StrongPassword;
 use App\Services\Documents\Crypto\KeyProvider;
 use App\Services\Documents\Processing\ClamAvScanner;
 use App\Services\Documents\Processing\VirusScanner;
@@ -41,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // Politique de mot de passe (règles C1, C2). La règle complète, avec l'historique (C4),
         // est App\Rules\StrongPassword ; celle-ci sert de valeur par défaut cohérente.
-        Password::defaults(fn () => Password::min(10)->max(64)->mixedCase()->numbers());
+        Password::defaults(fn () => Password::min(StrongPassword::MIN_LENGTH)->max(StrongPassword::MAX_LENGTH)->mixedCase()->numbers());
 
         $this->configureRateLimiting();
 

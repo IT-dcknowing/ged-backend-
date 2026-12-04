@@ -76,12 +76,25 @@ class EnvKeyProvider implements KeyProvider
         return $this->keys = $keys;
     }
 
+    /**
+     * Erreurs de copie fréquentes tolérées (04/12/2026), sans changer la valeur d'une clé valide :
+     * guillemets et espaces autour, préfixe « index: » recopié depuis ged:keys-generate, préfixe
+     * « base64: » ajouté par habitude Laravel, base64 « URL » (- et _). Aucun de ces caractères ne
+     * peut figurer dans une clé base64 standard : une clé correcte est lue à l'identique.
+     */
     private function decode(string $value, string $name): string
     {
-        $raw = base64_decode($value, true);
+        $clean = strtr((string) preg_replace('/^(?:index:|base64:)/i', '', trim($value, " \t\n\r\0\x0B\"'")), '-_', '+/');
+        $raw = base64_decode($clean, true);
 
         if ($raw === false || strlen($raw) !== 32) {
-            throw new ServerConfigurationException("Chiffrement des documents : {$name} doit être une clé de 32 octets encodée en base64.", self::REASON);
+            $problem = match (true) {
+                $clean === '' => 'la valeur est vide',
+                $raw === false => 'la valeur contient des caractères qui ne sont pas du base64 (clé tronquée, coupée ou mal copiée ?)',
+                default => 'la valeur décodée fait '.strlen($raw).' octets au lieu de 32',
+            };
+
+            throw new ServerConfigurationException("Chiffrement des documents : {$name} doit être une clé de 32 octets encodée en base64 ({$problem}). Après correction du .env : php artisan config:clear.", self::REASON);
         }
 
         return $raw;

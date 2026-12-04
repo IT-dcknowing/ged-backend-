@@ -105,7 +105,11 @@ enum RoleName: string
     public function permissions(): array
     {
         return match ($this) {
-            self::SuperAdmin => P::cases(),
+            // Administration de la plateforme uniquement (04/12/2026) : organisations, comptes, groupes,
+            // habilitations et journal. Ni documents, ni départements, ni clients, ni exercices annuels.
+            self::SuperAdmin => [
+                P::CompaniesManage, P::UsersManage, P::RolesManage, P::HabilitationsManage, P::JournalView,
+            ],
             // Toutes les permissions, sauf celles de la plateforme et l'accès au contenu des espaces
             // restreints (le Super Administrateur n'y accédait pas par défaut, matrice du 25/11).
             self::CompanyAdmin => array_values(array_filter(

@@ -56,136 +56,143 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     */
     Route::middleware(['auth:sanctum', 'account.active', 'password.changed', 'organization.modules'])->group(function () {
         /*
-        | Départements (lot 1.3). Consultation selon le rôle (DepartmentPolicy, décision D1) ;
-        | écriture avec la permission departments.manage (D2), vérifiée aussi par la Policy.
+        | Fonctions des organisations (04/12/2026) : refusées aux comptes de la plateforme
+        | (Super Administrateur), même appelées directement (EnsureOrganizationMember).
         */
-        Route::get('/departments', [DepartmentController::class, 'index'])->name('departments.index');
-        Route::get('/departments/{department}', [DepartmentController::class, 'show'])->name('departments.show');
-        Route::middleware('permission:departments.manage')->group(function () {
-            Route::post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
-            Route::patch('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
-            Route::post('/departments/{department}/deactivate', [DepartmentController::class, 'deactivate'])->name('departments.deactivate');
-            Route::post('/departments/{department}/activate', [DepartmentController::class, 'activate'])->name('departments.activate');
-        });
+        Route::middleware('organization.member')->group(function () {
+            /*
+            | Départements (lot 1.3). Consultation selon le rôle (DepartmentPolicy, décision D1) ;
+            | écriture avec la permission departments.manage (D2), vérifiée aussi par la Policy.
+            */
+            Route::get('/departments', [DepartmentController::class, 'index'])->name('departments.index');
+            Route::get('/departments/{department}', [DepartmentController::class, 'show'])->name('departments.show');
+            Route::middleware('permission:departments.manage')->group(function () {
+                Route::post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
+                Route::patch('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
+                Route::post('/departments/{department}/deactivate', [DepartmentController::class, 'deactivate'])->name('departments.deactivate');
+                Route::post('/departments/{department}/activate', [DepartmentController::class, 'activate'])->name('departments.activate');
+            });
 
-        /*
-        | Clients (lot 2.1). Consultation selon le périmètre du compte (ClientPolicy) ;
-        | écriture avec la permission clients.manage (Super Administrateur et Responsable GED).
-        */
-        Route::get('/clients', [ClientController::class, 'index'])->name('clients.index');
-        Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
-        Route::middleware('permission:clients.manage')->group(function () {
-            Route::post('/clients', [ClientController::class, 'store'])->name('clients.store');
-            Route::patch('/clients/{client}', [ClientController::class, 'update'])->name('clients.update');
-        });
+            /*
+            | Clients (lot 2.1). Consultation selon le périmètre du compte (ClientPolicy) ;
+            | écriture avec la permission clients.manage (Super Administrateur et Responsable GED).
+            */
+            Route::get('/clients', [ClientController::class, 'index'])->name('clients.index');
+            Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
+            Route::middleware('permission:clients.manage')->group(function () {
+                Route::post('/clients', [ClientController::class, 'store'])->name('clients.store');
+                Route::patch('/clients/{client}', [ClientController::class, 'update'])->name('clients.update');
+            });
 
-        /*
-        | Exercices annuels (lot 2.3, décisions E1 à E4 et Q-10 du 27/11/2026).
-        | Un exercice par client et par année civile, avec son dossier et ses 7 rubriques.
-        | Création manuelle : exercises.create (+ Policy : département du client pour le
-        | Responsable de Département). Clôture et réouverture : exercises.close.
-        */
-        Route::get('/exercises', [ExerciseController::class, 'index'])->name('exercises.index');
-        Route::get('/clients/{client}/exercises', [ExerciseController::class, 'forClient'])->name('exercises.for-client');
-        Route::post('/clients/{client}/exercises', [ExerciseController::class, 'store'])
-            ->middleware('permission:exercises.create')
-            ->name('exercises.store');
-        Route::get('/exercises/{exercise}', [ExerciseController::class, 'show'])->name('exercises.show');
-        Route::middleware('permission:exercises.close')->group(function () {
-            Route::post('/exercises/{exercise}/cloture', [ExerciseController::class, 'close'])->name('exercises.close');
-            Route::post('/exercises/{exercise}/reouverture', [ExerciseController::class, 'reopen'])->name('exercises.reopen');
-        });
+            /*
+            | Exercices annuels (lot 2.3, décisions E1 à E4 et Q-10 du 27/11/2026).
+            | Un exercice par client et par année civile, avec son dossier et ses 7 rubriques.
+            | Création manuelle : exercises.create (+ Policy : département du client pour le
+            | Responsable de Département). Clôture et réouverture : exercises.close.
+            */
+            Route::get('/exercises', [ExerciseController::class, 'index'])->name('exercises.index');
+            Route::get('/clients/{client}/exercises', [ExerciseController::class, 'forClient'])->name('exercises.for-client');
+            Route::post('/clients/{client}/exercises', [ExerciseController::class, 'store'])
+                ->middleware('permission:exercises.create')
+                ->name('exercises.store');
+            Route::get('/exercises/{exercise}', [ExerciseController::class, 'show'])->name('exercises.show');
+            Route::middleware('permission:exercises.close')->group(function () {
+                Route::post('/exercises/{exercise}/cloture', [ExerciseController::class, 'close'])->name('exercises.close');
+                Route::post('/exercises/{exercise}/reouverture', [ExerciseController::class, 'reopen'])->name('exercises.reopen');
+            });
 
-        /*
-        | Types documentaires (lot 3.1). Référentiels et règle de nommage.
-        | Écriture réservée à settings.documentary (Responsable GED).
-        | Le calcul de nom est un aperçu : jamais stocké (INC-01).
-        */
-        Route::get('/document-types', [DocumentTypeController::class, 'index'])->name('document-types.index');
-        Route::get('/document-types/{documentType}', [DocumentTypeController::class, 'show'])->name('document-types.show');
-        Route::middleware('permission:settings.documentary')->group(function () {
-            Route::post('/document-types', [DocumentTypeController::class, 'store'])->name('document-types.store');
-            Route::patch('/document-types/{documentType}', [DocumentTypeController::class, 'update'])->name('document-types.update');
-        });
-        Route::post('/document-types/compute-name', [DocumentTypeController::class, 'computeName'])->name('document-types.compute-name');
-        // Paramètres (maquette : vSettings) : vue d'ensemble, réglages, renommage des catégories.
-        Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
-        Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
-        Route::patch('/document-categories/{category}', [SettingsController::class, 'renameCategory'])->name('document-categories.rename');
+            /*
+            | Types documentaires (lot 3.1). Référentiels et règle de nommage.
+            | Écriture réservée à settings.documentary (Responsable GED).
+            | Le calcul de nom est un aperçu : jamais stocké (INC-01).
+            */
+            Route::get('/document-types', [DocumentTypeController::class, 'index'])->name('document-types.index');
+            Route::get('/document-types/{documentType}', [DocumentTypeController::class, 'show'])->name('document-types.show');
+            Route::middleware('permission:settings.documentary')->group(function () {
+                Route::post('/document-types', [DocumentTypeController::class, 'store'])->name('document-types.store');
+                Route::patch('/document-types/{documentType}', [DocumentTypeController::class, 'update'])->name('document-types.update');
+            });
+            Route::post('/document-types/compute-name', [DocumentTypeController::class, 'computeName'])->name('document-types.compute-name');
+            // Paramètres (maquette : vSettings) : vue d'ensemble, réglages, renommage des catégories.
+            Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
+            Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
+            Route::patch('/document-categories/{category}', [SettingsController::class, 'renameCategory'])->name('document-categories.rename');
 
-        /*
-        | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :
-        | Espace Clients et Espace Cabinet, dépôt guidé, visionneuse.
-        | Les droits sont contrôlés par FolderPolicy et DocumentPolicy.
-        */
-        Route::prefix('explorer')->name('explorer.')->group(function () {
-            Route::get('/clients', [ExplorerController::class, 'clients'])->name('clients');
-            Route::get('/tree', [ExplorerController::class, 'tree'])->name('tree');
-            Route::get('/types', [ExplorerController::class, 'types'])->name('types');
-            Route::get('/documents', [ExplorerController::class, 'documents'])->name('documents');
-            Route::get('/trash', [ExplorerController::class, 'trash'])->name('trash');
-        });
+            /*
+            | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :
+            | Espace Clients et Espace Cabinet, dépôt guidé, visionneuse.
+            | Les droits sont contrôlés par FolderPolicy et DocumentPolicy.
+            */
+            Route::prefix('explorer')->name('explorer.')->group(function () {
+                Route::get('/clients', [ExplorerController::class, 'clients'])->name('clients');
+                Route::get('/tree', [ExplorerController::class, 'tree'])->name('tree');
+                Route::get('/types', [ExplorerController::class, 'types'])->name('types');
+                Route::get('/documents', [ExplorerController::class, 'documents'])->name('documents');
+                Route::get('/trash', [ExplorerController::class, 'trash'])->name('trash');
+            });
 
-        // Étape 2 (B1, B2) : actions groupées, déclarées avant /documents/{document} (« bulk » n'est pas un document).
-        Route::prefix('documents/bulk')->name('documents.bulk.')->group(function () {
-            Route::post('/trash', [BulkDocumentController::class, 'trash'])->name('trash');
-            Route::post('/move', [BulkDocumentController::class, 'move'])->name('move');
-            Route::post('/submit', [BulkDocumentController::class, 'submit'])->name('submit');
-            Route::post('/zip-check', [BulkDocumentController::class, 'zipCheck'])->name('zip-check');
-            Route::get('/zip', [BulkDocumentController::class, 'zip'])->middleware('throttle:document-files')->name('zip');
-        });
+            // Étape 2 (B1, B2) : actions groupées, déclarées avant /documents/{document} (« bulk » n'est pas un document).
+            Route::prefix('documents/bulk')->name('documents.bulk.')->group(function () {
+                Route::post('/trash', [BulkDocumentController::class, 'trash'])->name('trash');
+                Route::post('/move', [BulkDocumentController::class, 'move'])->name('move');
+                Route::post('/submit', [BulkDocumentController::class, 'submit'])->name('submit');
+                Route::post('/zip-check', [BulkDocumentController::class, 'zipCheck'])->name('zip-check');
+                Route::get('/zip', [BulkDocumentController::class, 'zip'])->middleware('throttle:document-files')->name('zip');
+            });
 
-        Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
-        Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
-        Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
-        Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->middleware('throttle:document-files')->name('documents.download');
-        Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
-        // INC-07 : modification des métadonnées (date, tiers, libellé, montant), nom recalculé.
-        Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
-        // En-tête (maquette : renderHeader) : recherche globale et notifications du compte.
-        Route::get('/search', SearchController::class)->name('search');
-        Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-        Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
-        Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id')->name('notifications.read');
-        // Dossiers permanents (maquette : vPermanent) : une ligne par client du périmètre.
-        Route::get('/permanent-folders', [PermanentFolderController::class, 'index'])->name('permanent-folders.index');
-        // Archives (maquette : vArchives) : candidats, archivés, proposition, retrait, refus, confirmation, réouverture.
-        Route::get('/archives', [ArchiveController::class, 'index'])->name('archives.index');
-        Route::get('/archives/summary', [ArchiveController::class, 'summary'])->name('archives.summary');
-        Route::post('/exercises/{exercise}/archive/propose', [ArchiveController::class, 'propose'])->name('archives.propose');
-        Route::post('/exercises/{exercise}/archive/withdraw', [ArchiveController::class, 'withdraw'])->name('archives.withdraw');
-        Route::post('/exercises/{exercise}/archive/refuse', [ArchiveController::class, 'refuse'])->name('archives.refuse');
-        Route::post('/exercises/{exercise}/archive/confirm', [ArchiveController::class, 'confirm'])->name('archives.confirm');
-        Route::post('/exercises/{exercise}/archive/reopen', [ArchiveController::class, 'reopen'])->name('archives.reopen');
-        // Validations (maquette : vValidations) : files de validation, décisions, soumission, examen.
-        Route::get('/validations', [ValidationController::class, 'index'])->name('validations.index');
-        Route::get('/validations/summary', [ValidationController::class, 'summary'])->name('validations.summary');
-        Route::get('/documents/{document}/decisions', [ValidationController::class, 'decisions'])->name('documents.decisions');
-        Route::post('/documents/{document}/submit', [ValidationController::class, 'submit'])->name('documents.submit');
-        Route::post('/documents/{document}/take', [ValidationController::class, 'take'])->name('documents.take');
-        Route::post('/documents/{document}/approve', [ValidationController::class, 'approve'])->name('documents.approve');
-        Route::post('/documents/{document}/reject', [ValidationController::class, 'reject'])->name('documents.reject');
-        // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
-        Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
-        Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
-        Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->middleware('throttle:document-files')->name('documents.versions.download');
-        // Étape 2 (B3) : restauration d'une ancienne version en nouvelle version.
-        Route::post('/documents/{document}/versions/{version}/restore', [DocumentController::class, 'restoreVersion'])->whereNumber('version')->name('documents.versions.restore');
-        // Lot 3.6 : suppression logique et restauration depuis la corbeille (documents.delete).
-        Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
-        Route::post('/documents/{id}/restore', [DocumentController::class, 'restore'])->whereNumber('id')->name('documents.restore');
+            Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+            Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
+            Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
+            Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->middleware('throttle:document-files')->name('documents.download');
+            Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
+            // INC-07 : modification des métadonnées (date, tiers, libellé, montant), nom recalculé.
+            Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
+            // En-tête (maquette : renderHeader) : recherche globale et notifications du compte.
+            Route::get('/search', SearchController::class)->name('search');
+            Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+            Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+            Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id')->name('notifications.read');
+            // Dossiers permanents (maquette : vPermanent) : une ligne par client du périmètre.
+            Route::get('/permanent-folders', [PermanentFolderController::class, 'index'])->name('permanent-folders.index');
+            // Archives (maquette : vArchives) : candidats, archivés, proposition, retrait, refus, confirmation, réouverture.
+            Route::get('/archives', [ArchiveController::class, 'index'])->name('archives.index');
+            Route::get('/archives/summary', [ArchiveController::class, 'summary'])->name('archives.summary');
+            Route::post('/exercises/{exercise}/archive/propose', [ArchiveController::class, 'propose'])->name('archives.propose');
+            Route::post('/exercises/{exercise}/archive/withdraw', [ArchiveController::class, 'withdraw'])->name('archives.withdraw');
+            Route::post('/exercises/{exercise}/archive/refuse', [ArchiveController::class, 'refuse'])->name('archives.refuse');
+            Route::post('/exercises/{exercise}/archive/confirm', [ArchiveController::class, 'confirm'])->name('archives.confirm');
+            Route::post('/exercises/{exercise}/archive/reopen', [ArchiveController::class, 'reopen'])->name('archives.reopen');
+            // Validations (maquette : vValidations) : files de validation, décisions, soumission, examen.
+            Route::get('/validations', [ValidationController::class, 'index'])->name('validations.index');
+            Route::get('/validations/summary', [ValidationController::class, 'summary'])->name('validations.summary');
+            Route::get('/documents/{document}/decisions', [ValidationController::class, 'decisions'])->name('documents.decisions');
+            Route::post('/documents/{document}/submit', [ValidationController::class, 'submit'])->name('documents.submit');
+            Route::post('/documents/{document}/take', [ValidationController::class, 'take'])->name('documents.take');
+            Route::post('/documents/{document}/approve', [ValidationController::class, 'approve'])->name('documents.approve');
+            Route::post('/documents/{document}/reject', [ValidationController::class, 'reject'])->name('documents.reject');
+            // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
+            Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
+            Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
+            Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->middleware('throttle:document-files')->name('documents.versions.download');
+            // Étape 2 (B3) : restauration d'une ancienne version en nouvelle version.
+            Route::post('/documents/{document}/versions/{version}/restore', [DocumentController::class, 'restoreVersion'])->whereNumber('version')->name('documents.versions.restore');
+            // Lot 3.6 : suppression logique et restauration depuis la corbeille (documents.delete).
+            Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
+            Route::post('/documents/{id}/restore', [DocumentController::class, 'restore'])->whereNumber('id')->name('documents.restore');
 
-        /*
-        | Arborescence. Consultation filtrée par FolderPolicy ; dossiers ajoutés avec folders.create
-        | (4 niveaux sous le dossier client, 3 dans l'Espace Cabinet).
-        */
-        Route::get('/folders', [FolderController::class, 'index'])->name('folders.index');
-        Route::get('/folders/{folder}', [FolderController::class, 'show'])->name('folders.show');
-        Route::middleware('permission:folders.create')->group(function () {
-            Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');
-            Route::patch('/folders/{folder}', [FolderController::class, 'update'])->name('folders.update');
-            Route::post('/folders/{folder}/move', [FolderController::class, 'move'])->name('folders.move');
-            Route::delete('/folders/{folder}', [FolderController::class, 'destroy'])->name('folders.destroy');
+            /*
+            | Arborescence. Consultation filtrée par FolderPolicy ; dossiers ajoutés avec folders.create
+            | (4 niveaux sous le dossier client, 3 dans l'Espace Cabinet).
+            */
+            Route::get('/folders', [FolderController::class, 'index'])->name('folders.index');
+            Route::get('/folders/{folder}', [FolderController::class, 'show'])->name('folders.show');
+            Route::middleware('permission:folders.create')->group(function () {
+                Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');
+                Route::patch('/folders/{folder}', [FolderController::class, 'update'])->name('folders.update');
+                Route::post('/folders/{folder}/move', [FolderController::class, 'move'])->name('folders.move');
+                Route::delete('/folders/{folder}', [FolderController::class, 'destroy'])->name('folders.destroy');
+            });
+
         });
 
         /*
@@ -222,12 +229,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 ->name('users.permissions');
 
             // Droits des groupes propres à l'organisation du compte (02/12/2026).
-            Route::middleware('permission:habilitations.manage')->group(function () {
+            Route::middleware(['organization.member', 'permission:habilitations.manage'])->group(function () {
                 Route::put('/roles/{role}/organisation', [RoleController::class, 'customize'])->name('roles.organisation.update');
                 Route::delete('/roles/{role}/organisation', [RoleController::class, 'resetCustomization'])->name('roles.organisation.reset');
             });
 
-            Route::middleware('permission:access-grants.manage')->group(function () {
+            Route::middleware(['organization.member', 'permission:access-grants.manage'])->group(function () {
                 Route::get('/access-grants', [AccessGrantController::class, 'index'])->name('access-grants.index');
                 Route::get('/access-grants/targets', [AccessGrantController::class, 'targets'])->name('access-grants.targets');
                 Route::post('/access-grants', [AccessGrantController::class, 'store'])->name('access-grants.store');
@@ -268,8 +275,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         | Logo de « ma compagnie » (étape C, M9) : affiché pour tout compte de la compagnie,
         | importé, remplacé ou retiré par l'Administrateur de compagnie (settings.manage).
         */
-        Route::get('/company/logo', [CompanyLogoController::class, 'showOwn'])->name('company.logo.show');
-        Route::middleware('permission:settings.manage')->group(function () {
+        Route::get('/company/logo', [CompanyLogoController::class, 'showOwn'])->middleware('organization.member')->name('company.logo.show');
+        Route::middleware(['organization.member', 'permission:settings.manage'])->group(function () {
             Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->name('company.logo.update');
             Route::delete('/company/logo', [CompanyLogoController::class, 'destroyOwn'])->name('company.logo.destroy');
             // Fiche d'identité de mon organisation (02/12/2026) ; le cachet n'est servi qu'à l'Administrateur.

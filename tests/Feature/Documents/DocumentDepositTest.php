@@ -241,7 +241,7 @@ class DocumentDepositTest extends TestCase
         $this->actingAs($user)->post('/api/v1/documents', $this->payload(), ['Accept' => 'application/json'])
             ->assertStatus(503)
             ->assertJsonPath('code', 'SERVER_CONFIGURATION')
-            ->assertJsonPath('message', "Opération impossible : le chiffrement des documents n'est pas configuré sur le serveur. Prévenez l'administrateur de la plateforme.");
+            ->assertJsonPath('message', "Une erreur est survenue lors de la sécurisation du document. Veuillez réessayer ou contacter l'administrateur si le problème persiste.");
 
         $this->assertSame(0, Document::query()->count());
         $this->assertSame([], Storage::disk('local')->allFiles('documents'));

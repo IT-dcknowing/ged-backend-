@@ -21,7 +21,7 @@ class RolesAndAdminCommandTest extends TestCase
 
         $this->assertSame(8, Role::count());
         $this->assertCount(
-            count(PermissionName::cases()),
+            count(RoleName::SuperAdmin->permissions()),
             Role::findByName(RoleName::SuperAdmin->value, 'web')->permissions,
         );
     }

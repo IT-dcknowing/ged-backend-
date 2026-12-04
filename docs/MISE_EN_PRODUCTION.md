@@ -95,6 +95,9 @@ SESSION_LIFETIME=30
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=DOMAINE,www.DOMAINE
 FRONTEND_URL=https://DOMAINE
+# Seulement si l'interface est servie sur un autre sous-domaine que l'API (CORS) :
+# CORS_ALLOWED_ORIGINS=https://INTERFACE.DOMAINE   (jamais « * »)
+# SESSION_DOMAIN=.DOMAINE                          (cookie partagé entre les sous-domaines)
 
 CACHE_STORE=file
 QUEUE_CONNECTION=database
@@ -126,7 +129,7 @@ php artisan db:seed --force                       # rôles, arborescence, réfé
 php artisan ged:create-admin adresse@dcknowing.com --name="Nom Prénom"
 ```
 
-La dernière commande demande le mot de passe du compte (10 caractères au moins, avec une majuscule, une minuscule et un chiffre), puis sa confirmation. Ce compte est le Super Administrateur de la plateforme, désigné compte principal. Le mot de passe est saisi masqué dans le terminal : il n'apparaît ni dans l'historique, ni dans les journaux, ni dans le code.
+La dernière commande demande le mot de passe du compte (8 caractères au moins, avec une majuscule, une minuscule et un chiffre), puis sa confirmation. Ce compte est le Super Administrateur de la plateforme, désigné compte principal. Le mot de passe est saisi masqué dans le terminal : il n'apparaît ni dans l'historique, ni dans les journaux, ni dans le code.
 
 **Aucune organisation n'est créée par les migrations sur une installation neuve.** Le Super Administrateur crée chaque organisation dans le module Compagnies, en choisissant son type (Cabinet ou Entreprise, définitif), puis son administrateur, qui paramètre services ou départements, comptes et, pour un cabinet, clients. DC-KNOWING se crée comme les autres (type Cabinet).
 
@@ -206,6 +209,23 @@ php artisan ged:recette-comptes
 - Les mots de passe sont **aléatoires**, affichés une seule fois dans le terminal : à noter aussitôt. Les mots de passe connus du poste local (`db:seed --class=RecetteAccountsSeeder`) n'existent jamais en ligne.
 - Relancer la commande remet les comptes à zéro avec de nouveaux mots de passe (les anciens cessent de fonctionner). Chaque compte créé ou remis à zéro est inscrit au journal d'audit.
 - Confirmation demandée ; `--force` pour s'en passer.
+
+## Mise à jour du 04/12/2026 (sécurité, Super Administrateur, erreurs)
+
+À faire une fois sur le serveur, après `git pull` :
+
+```bash
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan db:seed --class=RolesAndPermissionsSeeder --force   # droits du Super Administrateur limités à la plateforme
+php artisan config:clear && php artisan optimize
+php artisan ged:diagnostic
+```
+
+- **`APP_DEBUG=false` obligatoire.** Avec `true`, une erreur montrait la classe, les chemins du serveur et la trace. L'API ne les renvoie plus jamais en production, mais le mode débogage reste à couper ; `ged:diagnostic` le signale.
+- **Dossier racine du sous-domaine de l'API** (cPanel › Domaines) : il doit pointer vers le dossier `public` de l'application (par exemple `public_html/api-ged/public`), jamais vers le dossier de l'application elle-même, sinon le `.env` et les fichiers stockés seraient accessibles depuis le web.
+- **`GED_DOCUMENT_INDEX_KEY`** : la valeur base64 seule (sans `index:`). Les erreurs de copie courantes (préfixe `index:` ou `base64:`, guillemets, espaces) sont désormais tolérées ; `ged:diagnostic` précise ce qui ne va pas (valeur vide, tronquée, mauvaise longueur). **Ne jamais régénérer `GED_DOCUMENT_KEYS`** : les documents déjà déposés deviendraient illisibles. Régénérer la seule clé d'empreinte (`GED_DOCUMENT_INDEX_KEY`) ne fait perdre aucun document, mais casse la détection des doublons et la recherche dans le contenu jusqu'à la réindexation (`php artisan ged:documents-process --all`).
+- **Erreur 500 sur `PUT /admin/users/{id}/permissions`** : provoquée par une table des permissions pas à jour ; corrigée (la permission manquante est créée) et signalée par `ged:diagnostic`. Le `db:seed` ci-dessus remet la table à jour.
 
 ## Sauvegardes
 

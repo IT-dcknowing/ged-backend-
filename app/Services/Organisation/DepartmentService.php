@@ -32,7 +32,7 @@ class DepartmentService
             : CodeGenerator::next($data['name'], fn (string $c) => Department::withoutGlobalScopes()
                 ->where('company_id', $actor->company_id)->where('code', $c)->exists());
         $department = new Department(['code' => $code, 'name' => $data['name'], 'is_active' => true]);
-        $department->forceFill(['created_by' => $actor->id])->save();
+        $department->forceFill(['company_id' => $actor->company_id, 'created_by' => $actor->id])->save();
 
         // Entreprise : un dossier par service dans l'Espace Entreprise (02/12/2026).
         app(FolderService::class)->ensureServiceFolder($department);

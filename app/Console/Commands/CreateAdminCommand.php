@@ -48,7 +48,7 @@ class CreateAdminCommand extends Command
             required: true,
             validate: fn (string $value) => Validator::make(['password' => $value], ['password' => [new StrongPassword]])
                 ->errors()->first('password') ?: null,
-            hint: '10 caractères minimum, avec au moins une majuscule, une minuscule et un chiffre.',
+            hint: '8 caractères minimum, avec au moins une majuscule, une minuscule et un chiffre.',
         );
 
         $confirmation = password(label: 'Confirmez le mot de passe', required: true);

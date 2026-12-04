@@ -91,7 +91,7 @@ class CompanyIdentityTest extends TestCase
         }
 
         // Le Super Administrateur n'a pas d'organisation propre : il passe par le module Compagnies.
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->getJson('/api/v1/company/identity')->assertNotFound();
+        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->getJson('/api/v1/company/identity')->assertForbidden();
     }
 
     public function test_the_stamp_is_uploaded_and_only_served_to_administrators(): void

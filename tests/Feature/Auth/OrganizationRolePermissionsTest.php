@@ -106,7 +106,8 @@ class OrganizationRolePermissionsTest extends TestCase
         $this->newBrowser();
         $this->actingAs($this->makeUser(RoleName::Director))->putJson("/api/v1/admin/roles/{$this->collaborator->id}/organisation", ['permissions' => []])->assertForbidden();
         $this->newBrowser();
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->putJson("/api/v1/admin/roles/{$this->collaborator->id}/organisation", ['permissions' => []])->assertNotFound();
+        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->putJson("/api/v1/admin/roles/{$this->collaborator->id}/organisation", ['permissions' => []])
+            ->assertForbidden()->assertJsonPath('code', 'ORGANIZATION_REQUIRED');
     }
 
     public function test_extra_permissions_are_computed_from_the_adapted_group(): void

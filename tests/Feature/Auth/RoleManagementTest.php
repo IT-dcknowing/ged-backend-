@@ -31,12 +31,17 @@ class RoleManagementTest extends TestCase
 
     private function department(string $code): Department
     {
-        return Department::create(['code' => $code, 'name' => 'Département '.$code, 'is_active' => true]);
+        // Organisation indiquée : les données sont créées pendant que le Super Administrateur est connecté.
+        $department = new Department(['code' => $code, 'name' => 'Département '.$code, 'is_active' => true]);
+        $department->forceFill(['company_id' => Company::query()->value('id')])->save();
+
+        return $department;
     }
 
     private function client(string $code, Department $department): Client
     {
-        $client = Client::create(['code' => $code, 'name' => 'CLIENT '.$code, 'is_active' => true]);
+        $client = new Client(['code' => $code, 'name' => 'CLIENT '.$code, 'is_active' => true]);
+        $client->forceFill(['company_id' => $department->company_id])->save();
         $client->departments()->attach($department->id);
 
         return $client;
@@ -198,7 +203,7 @@ class RoleManagementTest extends TestCase
     {
         $rules = collect($this->actingAs($this->makeUser(RoleName::CompanyAdmin))->getJson('/api/v1/admin/login-rules')->assertOk()->json('data'))->keyBy('key');
 
-        $this->assertSame('10 à 64 caractères', $rules['password_length']['value']);
+        $this->assertSame('8 à 64 caractères', $rules['password_length']['value']);
         $this->assertStringContainsString('5 échecs', $rules['lockout']['value']);
         $this->assertStringContainsString('2 précédents', $rules['password_history']['value']);
     }

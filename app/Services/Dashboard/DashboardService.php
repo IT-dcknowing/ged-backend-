@@ -70,8 +70,7 @@ class DashboardService
             $this->kpi('closed_exercises', 'Exercices à archiver', $closedExercises, 'archive', '/exercices'),
         ];
 
-        $departments = Department::query()
-            ->where('is_active', true)
+        $departments = $this->departmentsOf($user)
             ->withCount(['clients' => fn ($q) => $q->visibleTo($user)])
             ->orderBy('name')
             ->get()
@@ -126,7 +125,7 @@ class DashboardService
         $visible = Document::query()->visibleTo($user);
         $contracts = (clone $visible)->whereHas('type', fn ($t) => $t->whereIn('code', ['CONTRAT', 'AVENANT', 'CONV']))->count();
 
-        $services = Department::query()->where('is_active', true)->orderBy('name')->get();
+        $services = $this->departmentsOf($user)->orderBy('name')->get();
         $folderService = Folder::query()->whereNotNull('department_id')->pluck('department_id', 'id');
         $perService = (clone $visible)->whereIn('folder_id', $folderService->keys())->selectRaw('folder_id, count(*) as total')->groupBy('folder_id')->pluck('total', 'folder_id')
             ->reduce(function (array $carry, $total, $folderId) use ($folderService) {
@@ -136,14 +135,15 @@ class DashboardService
                 return $carry;
             }, []);
 
-        $kpis = [
-            $this->kpi('services', 'Services actifs', $services->count(), 'briefcase', '/departements'),
+        $kpis = array_values(array_filter([
+            // Nombre de services : utile à qui pilote toute l'organisation, pas à un profil de service (04/12/2026).
+            $user->hasCompanyWideScope() ? $this->kpi('services', 'Services actifs', $services->count(), 'briefcase', '/departements') : null,
             $this->kpi('documents', 'Documents visibles', (clone $visible)->count(), 'file-text', '/explorateur'),
             $this->kpi('pending', 'En attente de validation', (clone $workflow)->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REVIEW])->count(), 'clock', '/validations', $validator ? null : 'Vos dépôts'),
             $this->kpi('rejected', 'Documents rejetés', (clone $workflow)->where('status', Document::STATUS_REJECTED)->count(), 'circle-x', '/validations', $validator ? null : 'Vos dépôts', 'red'),
             $this->kpi('month', 'Déposés ce mois-ci', (clone $visible)->where('created_at', '>=', now()->startOfMonth())->count(), 'upload', '/explorateur', null, 'green'),
             $this->kpi('contracts', 'Contrats', $contracts, 'file-signature', '/explorateur'),
-        ];
+        ]));
 
         $alerts = [];
 
@@ -293,5 +293,18 @@ class DashboardService
     private function alert(string $tone, string $icon, string $message, ?string $link): array
     {
         return compact('tone', 'icon', 'message', 'link');
+    }
+
+    /**
+     * Départements (ou services) actifs montrés au compte (04/12/2026) : tous pour un profil qui voit
+     * toute l'organisation ; sinon seulement le sien. Les noms des autres services ne sont plus listés.
+     *
+     * @return Builder<Department>
+     */
+    private function departmentsOf(User $user): Builder
+    {
+        $query = Department::query()->where('is_active', true);
+
+        return $user->hasCompanyWideScope() ? $query : $query->whereKey($user->department_id ?? 0);
     }
 }

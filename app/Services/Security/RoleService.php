@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\CodeGenerator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -169,11 +170,25 @@ class RoleService
             ]);
         }
 
+        // Personne ne s'attribue lui-même des droits (04/12/2026) : l'interface le masquait déjà, le
+        // serveur le refuse aussi (sinon un Administrateur pouvait s'ouvrir les espaces restreints).
+        if ($user->is($actor)) {
+            throw ValidationException::withMessages([
+                'user' => 'Vous ne pouvez pas modifier vos propres habilitations.',
+            ]);
+        }
+
         $before = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
         // Droits du groupe dans l'organisation du compte (adaptés par son Administrateur, 02/12/2026).
         $fromRole = $user->getPermissionsViaRoles()->pluck('name')->all();
         // Seules les permissions que le groupe ne donne pas déjà sont enregistrées.
         $extra = array_values(array_diff($this->companyPermissions($permissions), $fromRole));
+
+        // Base pas encore mise à jour après un déploiement (permission ajoutée au catalogue mais absente
+        // de la table) : la permission, déjà validée contre le catalogue, est créée au lieu d'une erreur 500.
+        foreach ($extra as $name) {
+            Permission::findOrCreate($name, 'web');
+        }
 
         $user->syncPermissions($extra);
         app(PermissionRegistrar::class)->forgetCachedPermissions();

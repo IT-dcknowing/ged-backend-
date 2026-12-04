@@ -27,8 +27,12 @@ final class CurrentCompany
     }
 
     /**
-     * Compagnie d'une nouvelle donnée métier quand le code ne l'a pas indiquée :
-     * celle du compte connecté, ou la seule compagnie existante (installation à une compagnie).
+     * Compagnie d'une nouvelle donnée métier quand le code ne l'a pas indiquée : celle du compte
+     * connecté. Hors session (commandes, seeders), la seule compagnie existante.
+     *
+     * Un compte de la plateforme (sans organisation) n'écrit jamais dans une organisation par
+     * déduction : avant le 04/12/2026, un département créé par le Super Administrateur était rangé
+     * en silence dans la seule compagnie existante, ou provoquait une erreur 500 s'il y en avait plusieurs.
      *
      * @throws LogicException si la compagnie ne peut pas être déterminée sans ambiguïté
      */
@@ -36,6 +40,10 @@ final class CurrentCompany
     {
         if ($id = self::id()) {
             return $id;
+        }
+
+        if (self::hasUser()) {
+            throw new LogicException('Un compte sans organisation ne peut pas créer de donnée d\'organisation.');
         }
 
         $ids = Company::query()->limit(2)->pluck('id');
