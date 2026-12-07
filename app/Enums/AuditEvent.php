@@ -72,6 +72,8 @@ enum AuditEvent: string
     case DocumentRejected = 'document.rejected';
     case DocumentStepApproved = 'document.step_approved';
     case DocumentCorrectionRequested = 'document.correction_requested';
+    case DocumentShared = 'document.shared';
+    case DocumentShareRevoked = 'document.share_revoked';
     case ValidationCircuitSaved = 'admin.validation-circuit.saved';
     case ValidationCircuitDeleted = 'admin.validation-circuit.deleted';
     case ExerciseCreated = 'admin.exercise.created';
@@ -158,6 +160,8 @@ enum AuditEvent: string
             self::DocumentRejected => 'Rejet de document',
             self::DocumentStepApproved => 'Étape de validation approuvée',
             self::DocumentCorrectionRequested => 'Correction demandée sur un document',
+            self::DocumentShared => "Partage d'un document avec des collaborateurs",
+            self::DocumentShareRevoked => "Retrait d'un partage de document",
             self::ValidationCircuitSaved => 'Circuit de validation enregistré',
             self::ValidationCircuitDeleted => 'Circuit de validation supprimé',
             self::ExerciseCreated => 'Création d\'exercice',

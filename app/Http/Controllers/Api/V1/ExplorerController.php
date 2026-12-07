@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
+use App\Models\ValidationCircuit;
 use App\Services\Documents\Processing\TextIndex;
 use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentReferentialService;
@@ -120,6 +121,19 @@ class ExplorerController extends Controller
         // Types désactivés (Paramètres) : absents du dépôt guidé.
         $types = DocumentType::query()->where('is_active', true)->with('category:id,name')->orderBy('position')->orderBy('name')->get();
 
+        // Circuit suivi (série 2, points 4 et 6.1) : affiché dans le dépôt, distinct du partage.
+        $circuits = $types->contains('requires_validation', true)
+            ? ValidationCircuit::query()->with('steps')->get()->keyBy('id')
+            : collect();
+        $default = $types->contains(fn (DocumentType $t) => $t->requires_validation && $t->validation_circuit_id === null)
+            ? ValidationCircuit::defaultFor((int) $user->company_id)->load('steps')
+            : null;
+        $circuit = function (DocumentType $t) use ($circuits, $default): ?array {
+            $c = $t->requires_validation ? ($circuits->get($t->validation_circuit_id) ?? $default ?? $circuits->firstWhere('is_default', true)) : null;
+
+            return $c ? ['name' => $c->name, 'steps' => $c->steps->pluck('label')->all()] : null;
+        };
+
         return response()->json(['data' => $types->map(fn (DocumentType $t) => [
             'id' => $t->id,
             'code' => $t->code,
@@ -129,6 +143,7 @@ class ExplorerController extends Controller
             'target' => $t->target,
             'cabinet_only' => (bool) $t->cabinet_only,
             'requires_validation' => (bool) $t->requires_validation,
+            'circuit' => $circuit($t),
         ])->values(),
             // Formats acceptés par l'organisation (Paramètres) : rappel affiché dans le dépôt.
             'formats' => app(DocumentStorageService::class)->allowedFormats((int) $user->company_id),

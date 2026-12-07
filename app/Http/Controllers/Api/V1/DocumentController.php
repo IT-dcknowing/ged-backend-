@@ -7,11 +7,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\DocumentResource;
 use App\Http\Resources\DocumentVersionResource;
 use App\Models\Document;
+use App\Models\DocumentShare;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
 use App\Services\Documents\Processing\ScanResult;
 use App\Services\Organisation\DocumentService;
+use App\Services\Organisation\DocumentShareService;
 use App\Services\Organisation\DocumentStorageService;
 use App\Services\Security\AuditLogger;
 use App\Support\FileFormats;
@@ -33,6 +35,7 @@ class DocumentController extends Controller
     public function __construct(
         private readonly DocumentService $documents,
         private readonly DocumentStorageService $storage,
+        private readonly DocumentShareService $shares,
     ) {}
 
     /**
@@ -56,7 +59,13 @@ class DocumentController extends Controller
             'files.*' => ['required', 'file'],
             // Type soumis à validation : « 0 » garde le dépôt en brouillon (soumis par défaut).
             'submit' => ['nullable', 'boolean'],
+            // Partage nominatif (série 2, point 6.1) : consultation seule, distinct de la validation.
+            'share_with' => ['nullable', 'array', 'max:'.DocumentShare::MAX_RECIPIENTS],
+            'share_with.*' => ['integer', 'distinct',
+                Rule::exists('users', 'id')->where('company_id', $request->user()->company_id)->where('is_active', true)],
         ], [
+            'share_with.max' => 'Vingt destinataires au plus.',
+            'share_with.*.exists' => 'Destinataire inconnu ou hors de votre organisation.',
             'client_id.required_if' => 'Choisissez le client.',
             'document_type_id.required' => 'Précisez le type de document.',
             'files.required' => 'Ajoutez au moins un fichier.',
@@ -65,6 +74,12 @@ class DocumentController extends Controller
 
         $folder = $this->documents->resolveTarget($data, $request->user());
         $documents = $this->documents->deposit($folder, $data['files'], $data, $request->user());
+
+        if (! empty($data['share_with'])) {
+            foreach ($documents as $document) {
+                $this->shares->share($document, $data['share_with'], $request->user());
+            }
+        }
 
         return response()->json([
             'data' => DocumentResource::collection(collect($documents)->each->load(['client', 'type', 'depositor', 'currentVersion'])),

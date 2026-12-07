@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Models\DocumentShare;
 use App\Models\Folder;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +29,20 @@ final class AccessCache
     {
         return self::remember('folders.'.$user->getKey(), fn () => array_fill_keys(
             Folder::query()->accessibleTo($user)->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            true,
+        ));
+    }
+
+    /**
+     * Documents partagés nommément avec le compte (consultation seule), en clés.
+     *
+     * @return array<int, true>
+     */
+    public static function sharedDocumentIds(User $user): array
+    {
+        return self::remember('shared-documents.'.$user->getKey(), fn () => array_fill_keys(
+            DocumentShare::query()->withoutGlobalScopes()->where('user_id', $user->id)->where('company_id', $user->company_id)
+                ->pluck('document_id')->map(fn ($id) => (int) $id)->all(),
             true,
         ));
     }
@@ -83,7 +99,7 @@ final class AccessCache
         return $request->attributes->get($key);
     }
 
-    private static function request(): ?\Illuminate\Http\Request
+    private static function request(): ?Request
     {
         return app()->bound('request') ? app('request') : null;
     }

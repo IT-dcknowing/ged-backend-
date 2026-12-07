@@ -86,6 +86,20 @@ class NotificationService
         });
     }
 
+    /**
+     * Partage nominatif (série 2, point 6.1) : chaque destinataire est prévenu.
+     *
+     * @param  Collection<int, User>  $recipients
+     */
+    public function documentShared(Document $document, User $actor, Collection $recipients): void
+    {
+        $this->safely(function () use ($document, $actor, $recipients) {
+            $this->send($recipients, $actor, 'notify.deposit', 'document.shared', 'share',
+                $actor->name.' a partagé avec vous le document « '.$document->label.' » (consultation).',
+                '/partages');
+        });
+    }
+
     public function archiveProposed(Exercise $exercise, User $actor): void
     {
         $this->safely(function () use ($exercise, $actor) {

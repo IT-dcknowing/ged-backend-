@@ -18,12 +18,36 @@ use App\Support\AccessCache;
  */
 class DocumentPolicy
 {
+    /**
+     * Consultation : document du périmètre, ou partagé nommément avec le compte (série 2, point 6.1).
+     */
     public function view(User $user, Document $document): bool
+    {
+        return $this->inPerimeter($user, $document)
+            || (! $user->isPlatformAccount() && isset(AccessCache::sharedDocumentIds($user)[(int) $document->id]));
+    }
+
+    /**
+     * Document d'un dossier accessible au compte. Toute action autre que consulter ou télécharger
+     * (modifier, déplacer, supprimer, soumettre, valider, partager) exige le périmètre : un partage
+     * ne donne que la consultation.
+     */
+    private function inPerimeter(User $user, Document $document): bool
     {
         // Dossiers accessibles calculés une fois par requête (AccessCache) : une liste de documents
         // ne relance plus la même requête pour chaque document et chaque action.
         return ! $user->isPlatformAccount()
             && isset(AccessCache::accessibleFolderIds($user)[(int) $document->folder_id]);
+    }
+
+    /**
+     * Partager un document avec des collaborateurs : document du périmètre, avec le droit de
+     * déposer ou de modifier des documents.
+     */
+    public function share(User $user, Document $document): bool
+    {
+        return $this->inPerimeter($user, $document)
+            && ($user->checkPermissionTo(PermissionName::DocumentsUpload->value) || $user->checkPermissionTo(PermissionName::DocumentsEdit->value));
     }
 
     public function download(User $user, Document $document): bool
@@ -38,7 +62,7 @@ class DocumentPolicy
 
     public function move(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->view($user, $document)
+        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->inPerimeter($user, $document)
             && $this->unlocked($user, $document);
     }
 
@@ -48,7 +72,7 @@ class DocumentPolicy
      */
     public function updateMetadata(User $user, Document $document): bool
     {
-        if (! $this->view($user, $document)) {
+        if (! $this->inPerimeter($user, $document)) {
             return false;
         }
 
@@ -73,7 +97,7 @@ class DocumentPolicy
      */
     public function addVersion(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->view($user, $document);
+        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->inPerimeter($user, $document);
     }
 
     /**
@@ -84,7 +108,7 @@ class DocumentPolicy
         return in_array($document->status, [Document::STATUS_DRAFT, Document::STATUS_CORRECTION], true)
             && $document->depositor_id === $user->id
             && $user->checkPermissionTo(PermissionName::DocumentsSubmit->value)
-            && $this->view($user, $document);
+            && $this->inPerimeter($user, $document);
     }
 
     /**
@@ -103,7 +127,7 @@ class DocumentPolicy
      */
     private function inValidationScope(User $user, Document $document): bool
     {
-        if ($user->isPlatformAccount() || ! $user->checkPermissionTo(PermissionName::DocumentsValidate->value) || ! $this->view($user, $document)) {
+        if ($user->isPlatformAccount() || ! $user->checkPermissionTo(PermissionName::DocumentsValidate->value) || ! $this->inPerimeter($user, $document)) {
             return false;
         }
 
@@ -116,7 +140,7 @@ class DocumentPolicy
      */
     public function delete(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsDelete->value) && $this->view($user, $document)
+        return $user->checkPermissionTo(PermissionName::DocumentsDelete->value) && $this->inPerimeter($user, $document)
             && $this->unlocked($user, $document);
     }
 

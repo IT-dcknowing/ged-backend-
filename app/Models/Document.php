@@ -172,6 +172,29 @@ class Document extends Model
     }
 
     /**
+     * Documents consultables : ceux du périmètre (visibleTo) et ceux partagés nommément avec le
+     * compte (série 2, point 6.1). Un partage ne donne que la consultation : déplacer, modifier,
+     * supprimer ou valider restent limités au périmètre (visibleTo, DocumentPolicy).
+     *
+     * @param  Builder<Document>  $query
+     */
+    public function scopeReadableBy(Builder $query, User $user): void
+    {
+        $query->where(fn (Builder $readable) => $readable
+            ->whereIn('documents.folder_id', Folder::query()->accessibleTo($user)->select('id'))
+            ->orWhereIn('documents.id', DocumentShare::query()->withoutGlobalScopes()
+                ->where('user_id', $user->id)->where('company_id', $user->company_id)->select('document_id')));
+    }
+
+    /**
+     * @return HasMany<DocumentShare, $this>
+     */
+    public function shares(): HasMany
+    {
+        return $this->hasMany(DocumentShare::class);
+    }
+
+    /**
      * Documents du périmètre de validation d'un compte (décision du 30/11/2026) : toute la compagnie
      * pour une portée « cabinet » (Directeur, Administrateur de compagnie), les clients de son
      * département pour une portée « département » (Responsable de département), rien sinon.

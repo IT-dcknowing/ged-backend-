@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Document;
 use App\Models\Folder;
 use App\Services\Documents\Processing\TextIndex;
+use App\Support\AccessCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,12 +34,14 @@ class SearchController extends Controller
         $content = app(TextIndex::class)->matchingIds($q, (int) $user->company_id);
         $contentIds = $content ? (clone $content)->limit(500)->pluck('document_id')->map(fn ($id) => (int) $id)->flip() : collect();
 
-        $documents = Document::query()->visibleTo($user)
+        $documents = Document::query()->readableBy($user)
             ->where(fn ($w) => $w->where('stored_name', 'like', $like)->orWhere('label', 'like', $like)->orWhere('tiers', 'like', $like)
                 ->orWhereHas('type', fn ($t) => $t->where('name', 'like', $like)->orWhere('code', 'like', $like))
                 ->when($content, fn ($w) => $w->orWhereIn('id', $content)))
             ->with(['client:id,code,name', 'folder:id,name,path,client_id'])
             ->orderByDesc('updated_at')->limit(5)->get();
+
+        $perimeter = AccessCache::accessibleFolderIds($user);
 
         $clients = Client::query()->visibleTo($user)
             ->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('code', 'like', $like))
@@ -57,8 +60,11 @@ class SearchController extends Controller
                 'status_label' => Document::STATUS_LABELS[$d->status] ?? $d->status,
                 'space' => $d->space,
                 'client' => $d->client ? ['id' => $d->client->id, 'code' => $d->client->code, 'name' => $d->client->name] : null,
-                'folder_id' => $d->folder_id,
-                'folder_path' => $d->folder?->path,
+                // Document partagé avec le compte (série 2, point 6.1) : son dossier n'est pas
+                // accessible, il s'ouvre depuis « Partagés avec moi ».
+                'shared' => ! isset($perimeter[(int) $d->folder_id]),
+                'folder_id' => isset($perimeter[(int) $d->folder_id]) ? $d->folder_id : null,
+                'folder_path' => isset($perimeter[(int) $d->folder_id]) ? $d->folder?->path : null,
                 'in_content' => $contentIds->has($d->id),
             ]),
             'clients' => $clients->map(fn (Client $c) => ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'is_active' => (bool) $c->is_active]),

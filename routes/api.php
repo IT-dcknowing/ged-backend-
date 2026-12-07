@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DelegationController;
 use App\Http\Controllers\Api\V1\DepartmentController;
 use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentShareController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
 use App\Http\Controllers\Api\V1\ExplorerController;
@@ -149,6 +150,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('/zip', [BulkDocumentController::class, 'zip'])->middleware('throttle:document-files')->name('zip');
             });
 
+            // Partage nominatif (série 2, point 6.1), déclaré avant /documents/{document}.
+            Route::get('/documents/shared', [DocumentShareController::class, 'sharedWithMe'])->name('documents.shared');
+            Route::get('/documents/share-recipients', [DocumentShareController::class, 'recipients'])->name('documents.share-recipients');
+            Route::get('/documents/{document}/shares', [DocumentShareController::class, 'index'])->name('documents.shares.index');
+            Route::post('/documents/{document}/shares', [DocumentShareController::class, 'store'])->name('documents.shares.store');
+            Route::delete('/documents/{document}/shares/{user}', [DocumentShareController::class, 'destroy'])->whereNumber('user')->name('documents.shares.destroy');
             Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
             Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
             Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
