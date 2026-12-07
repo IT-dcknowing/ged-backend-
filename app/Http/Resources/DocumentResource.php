@@ -85,6 +85,8 @@ class DocumentResource extends JsonResource
                 'restore' => $user ? $user->can('restore', $this->resource) && (bool) $this->deleted_at : false,
                 'submit' => $user ? ! $this->deleted_at && $user->can('submit', $this->resource) : false,
                 'validate' => $user ? ! $this->deleted_at && $user->can('validate', $this->resource) : false,
+                // Partage nominatif (série 2, point 6.1) : consultation seule, jamais repartagé par un destinataire.
+                'share' => $user ? ! $this->deleted_at && $user->can('share', $this->resource) : false,
             ],
         ];
     }

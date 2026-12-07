@@ -80,7 +80,11 @@ class DocumentShareTest extends TestCase
 
         // Consultation : fiche, aperçu, téléchargement, recherche, « Partagés avec moi ».
         $this->actingAs($this->colleague)->getJson("/api/v1/documents/{$id}")->assertOk()
-            ->assertJsonPath('data.can.move', false)->assertJsonPath('data.can.delete', false)->assertJsonPath('data.can.validate', false);
+            ->assertJsonPath('data.can.move', false)->assertJsonPath('data.can.delete', false)->assertJsonPath('data.can.validate', false)
+            ->assertJsonPath('data.can.share', false);
+        $this->actingAs($this->ged)->getJson("/api/v1/documents/{$id}")->assertJsonPath('data.can.share', true);
+        $this->actingAs($this->ged)->getJson("/api/v1/documents/{$id}/shares")->assertOk()
+            ->assertJsonPath('data.0.name', 'Yann Gomis')->assertJsonPath('data.0.shared_by', 'Responsable GED');
         $this->actingAs($this->colleague)->get("/api/v1/documents/{$id}/preview")->assertOk();
         $this->actingAs($this->colleague)->get("/api/v1/documents/{$id}/download")->assertOk();
         $found = $this->actingAs($this->colleague)->getJson('/api/v1/search?q=Budget')->assertOk()->json('documents.0');
@@ -107,6 +111,11 @@ class DocumentShareTest extends TestCase
         $this->actingAs($this->colleague)->getJson("/api/v1/documents/{$id}")->assertForbidden();
         $this->assertSame(1, AuditLog::query()->where('event', AuditEvent::DocumentShared->value)->count());
         $this->assertSame(1, AuditLog::query()->where('event', AuditEvent::DocumentShareRevoked->value)->count());
+
+        // Partage depuis la fiche d'un document déjà déposé.
+        $this->actingAs($this->ged)->postJson("/api/v1/documents/{$id}/shares", ['user_ids' => [$this->colleague->id]])->assertOk()
+            ->assertJsonPath('message', 'Document partagé avec 1 collaborateur(s), en consultation.');
+        $this->actingAs($this->colleague)->getJson("/api/v1/documents/{$id}")->assertOk();
     }
 
     public function test_sharing_does_not_submit_nor_bypass_the_validation_circuit(): void
