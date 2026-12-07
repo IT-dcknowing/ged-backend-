@@ -232,6 +232,29 @@ class DocumentDepositTest extends TestCase
             ->assertOk()->assertJsonCount(0, 'data');
     }
 
+    public function test_searching_all_clients_only_returns_the_documents_of_the_accounts_perimeter(): void
+    {
+        // Explorateur en cartes (série 2, point 19.5) : à la racine de l'Espace Clients, la recherche
+        // porte sur tous les clients, mais seulement ceux du département du compte.
+        $fiscal = Department::create(['code' => 'DEP-02', 'name' => 'Fiscalité', 'is_active' => true]);
+        $other = Client::create(['code' => 'CLI-0099', 'name' => 'AUTRE CLIENT', 'is_active' => true]);
+        $other->departments()->attach($fiscal->id);
+        app(FolderService::class)->createForClient($other);
+        app(ExerciseService::class)->open($other, 2026, null);
+        $manager = $this->makeUser(RoleName::GedManager);
+        $this->actingAs($manager)->post('/api/v1/documents', $this->payload(), ['Accept' => 'application/json'])->assertCreated();
+        $this->actingAs($manager)->post('/api/v1/documents', $this->payload(['client_id' => $other->id, 'files' => [$this->pdf('autre.pdf', 'autre')]]), ['Accept' => 'application/json'])->assertCreated();
+
+        $collaborator = $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
+        $found = $this->actingAs($collaborator)->getJson('/api/v1/explorer/documents?space=client&q=orange')->assertOk()->json('data');
+        $this->assertSame([$this->client->id], array_values(array_unique(array_column(array_column($found, 'client'), 'id'))));
+        $this->assertCount(2, $this->actingAs($manager)->getJson('/api/v1/explorer/documents?space=client&q=orange')->assertOk()->json('data'));
+
+        // Ni par l'identifiant du client, ni par l'ouverture directe de son dossier.
+        $this->actingAs($collaborator)->getJson("/api/v1/explorer/documents?space=client&client_id={$other->id}&q=orange")->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($collaborator)->getJson('/api/v1/explorer/documents?folder_id='.$this->folder('ex/pc/ach', $other)->id)->assertForbidden();
+    }
+
     public function test_a_server_configuration_problem_returns_a_clear_503_without_storing_anything(): void
     {
         $user = $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
