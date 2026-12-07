@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Document;
+use App\Models\ValidationCircuitStep;
 use App\Services\Organisation\DocumentStorageService;
 use App\Services\Organisation\DocumentValidationService;
 use Illuminate\Http\Request;
@@ -38,6 +39,11 @@ class DocumentResource extends JsonResource
                 'decided_at' => $this->decided_at?->toIso8601String(),
                 'reject_reason' => $this->reject_reason,
                 'own_deposit' => $user ? DocumentValidationService::isOwnDeposit($this->resource, $user) : false,
+                // Circuit (07/12/2026, série 2, point 4) : étape en cours et étapes copiées à la soumission.
+                'step' => $this->validation_step,
+                'steps' => array_map(fn (array $s) => $s['label'], $this->validation_steps ?? []),
+                'step_label' => $this->validation_step !== null ? ($this->validation_steps[$this->validation_step - 1]['label'] ?? null) : null,
+                'step_fallback' => $this->validation_step_type === ValidationCircuitStep::DIRECTION,
             ] : null,
             'space' => $this->space,
             'folder_id' => $this->folder_id,

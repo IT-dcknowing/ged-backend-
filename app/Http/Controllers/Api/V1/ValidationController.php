@@ -25,9 +25,9 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  */
 class ValidationController extends Controller
 {
-    private const VALIDATOR_TABS = ['attente', 'verification', 'valide', 'rejete', 'brouillon'];
+    private const VALIDATOR_TABS = ['attente', 'verification', 'valide', 'correction', 'rejete', 'brouillon'];
 
-    private const DEPOSITOR_TABS = ['mes', 'attente', 'verification', 'valide', 'rejete', 'brouillon'];
+    private const DEPOSITOR_TABS = ['mes', 'attente', 'verification', 'valide', 'correction', 'rejete', 'brouillon'];
 
     public function __construct(private readonly DocumentValidationService $validation) {}
 
@@ -86,7 +86,7 @@ class ValidationController extends Controller
             return response()->json(['count' => $count, 'mode' => 'validator']);
         }
 
-        $count = $this->own($user)->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REJECTED])->count();
+        $count = $this->own($user)->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REJECTED, Document::STATUS_CORRECTION])->count();
 
         return response()->json(['count' => $count, 'mode' => 'depositor']);
     }
@@ -103,6 +103,8 @@ class ValidationController extends Controller
                 'id' => $d->id,
                 'action' => $d->action,
                 'label' => DocumentDecision::LABELS[$d->action] ?? $d->action,
+                'step' => $d->step,
+                'step_label' => $d->step_label,
                 'user' => $d->user?->name,
                 'reason' => $d->reason,
                 'version' => $d->version_number,
@@ -143,7 +145,24 @@ class ValidationController extends Controller
             ],
         );
 
-        return $this->respond($this->validation->reject($document, $request->user(), $data['reason']), 'Document rejeté : le déposant pourra le corriger.');
+        return $this->respond($this->validation->reject($document, $request->user(), $data['reason']), "Document rejeté : le circuit s'arrête.");
+    }
+
+    /**
+     * Demande de correction (série 2, point 4) : retour au déposant, motif obligatoire.
+     */
+    public function requestCorrection(Request $request, Document $document): JsonResponse
+    {
+        Gate::authorize('validate', $document);
+        $data = $request->validate(
+            ['reason' => ['required', 'string', 'min:'.DocumentValidationService::REASON_MIN, 'max:500']],
+            [
+                'reason.required' => 'Le motif de la demande de correction est obligatoire.',
+                'reason.min' => 'Le motif de la demande de correction doit compter au moins '.DocumentValidationService::REASON_MIN.' caractères.',
+            ],
+        );
+
+        return $this->respond($this->validation->requestCorrection($document, $request->user(), $data['reason']), 'Correction demandée : le document revient au déposant.');
     }
 
     private function respond(Document $document, string $message): JsonResponse
@@ -163,7 +182,17 @@ class ValidationController extends Controller
             return $this->own($user)->where('status', Document::STATUS_DRAFT);
         }
 
-        $query = $validator ? Document::query()->validatableBy($user) : $this->own($user);
+        if (! $validator) {
+            $query = $this->own($user);
+        } elseif (in_array($tab, ['attente', 'verification'], true)) {
+            // À traiter : documents dont l'étape en cours revient au compte.
+            $query = Document::query()->validatableBy($user);
+        } else {
+            // Historique : documents de son périmètre de validation, ou sur lesquels il a statué.
+            $query = Document::query()->visibleTo($user)->where(fn (Builder $q) => $q
+                ->whereIn('documents.id', Document::query()->validatableBy($user)->select('documents.id'))
+                ->orWhereIn('documents.id', DocumentDecision::query()->where('user_id', $user->id)->select('document_id')));
+        }
 
         return $tab === 'mes'
             ? $query->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REVIEW])

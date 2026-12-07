@@ -228,6 +228,7 @@ php artisan ged:diagnostic
 - **Erreur 500 sur `PUT /admin/users/{id}/permissions`** : provoquée par une table des permissions pas à jour ; corrigée (la permission manquante est créée) et signalée par `ged:diagnostic`. Le `db:seed` ci-dessus remet la table à jour.
 - **Formats et types de documents** : `migrate --force` ajoute à chaque organisation les types de documents manquants (aucun n'est supprimé). Les formats autorisés se règlent ensuite dans Paramètres › Formats autorisés ; l'extension PHP `zip` (déjà contrôlée par `ged:diagnostic`) sert au contrôle des documents Office.
 - **Confidentialité des rubriques (07/12/2026)** : `migrate --force` classe les rubriques internes (Modèles, Documentation, Services et la nouvelle rubrique « Partagés avec tous » ouvertes à tous, les autres restreintes) et ajoute le type « Document partagé avec tous ». Après la mise à jour, un Collaborateur ne voit plus les rubriques sensibles : ouvrez-les au besoin dans Paramètres › Confidentialité des rubriques, ou par un accès nominatif (Utilisateurs › Accès).
+- **Circuits de validation (07/12/2026)** : `migrate --force` crée pour chaque organisation le circuit « Validation standard » (une étape : valideurs du périmètre, le fonctionnement d'avant), y rattache les types soumis à validation et les documents en attente ou en vérification. Rien ne change tant qu'aucun autre circuit n'est créé dans Paramètres › Circuits de validation.
 
 ## Sauvegardes
 

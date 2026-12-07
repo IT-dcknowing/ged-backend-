@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Models\DocumentType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -15,6 +14,8 @@ class DocumentTypeResource extends JsonResource
             'code' => $this->code,
             'name' => $this->name,
             'requires_validation' => (bool) $this->requires_validation,
+            // null avec une validation requise : circuit par défaut de l'organisation.
+            'validation_circuit_id' => $this->requires_validation ? $this->validation_circuit_id : null,
             'is_active' => $this->is_active !== false,
             'space' => $this->space,
             'target' => $this->target,

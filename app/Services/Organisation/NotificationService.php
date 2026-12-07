@@ -29,36 +29,60 @@ class NotificationService
 {
     public function __construct(private readonly CompanySettingsService $settings) {}
 
-    public function documentSubmitted(Document $document, User $actor): void
+    /**
+     * Document à valider : les valideurs de l'étape en cours (circuits, 07/12/2026). Sans liste
+     * fournie : règle d'origine (responsable du service ou du département, sinon la Direction).
+     *
+     * @param  Collection<int, User>|null  $approvers
+     */
+    public function documentSubmitted(Document $document, User $actor, ?Collection $approvers = null): void
     {
-        $this->safely(function () use ($document, $actor) {
-            $serviceId = $document->space === 'cabinet' ? $document->folder?->department_id : null;
-            $recipients = $serviceId !== null
-                // Entreprise (02/12/2026) : le responsable du service du dossier.
-                ? $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)->where('department_id', $serviceId)->get()
-                : ($document->space === 'cabinet' || ($document->client !== null && ! $document->client->departments()->exists())
-                ? $this->companyUsers((int) $document->company_id)->role(RoleName::Director->value)->get()
-                : $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)
-                    ->whereIn('department_id', $document->client?->departments()->pluck('departments.id') ?? collect())
-                    ->get());
+        $this->safely(function () use ($document, $actor, $approvers) {
+            $recipients = $approvers ?? $this->defaultApprovers($document);
+            $steps = $document->validation_steps ?? [];
+            $step = count($steps) > 1 && $document->validation_step !== null
+                ? ' Étape '.$document->validation_step.'/'.count($steps).' : '.($steps[$document->validation_step - 1]['label'] ?? '').'.'
+                : '';
 
             $this->send($recipients, $actor, 'notify.deposit', 'document.submitted', 'stamp',
-                'Document à valider : « '.$document->label.' » ('.($document->client?->name ?? 'Espace Cabinet').'), déposé par '.$actor->name.'.',
+                'Document à valider : « '.$document->label.' » ('.($document->client?->name ?? 'Espace Cabinet').'), déposé par '.($document->depositor?->name ?? $actor->name).'.'.$step,
                 '/validations');
         });
     }
 
-    public function documentDecided(Document $document, User $actor, bool $approved): void
+    /**
+     * @return Collection<int, User>
+     */
+    private function defaultApprovers(Document $document): Collection
     {
-        $this->safely(function () use ($document, $actor, $approved) {
-            $text = $approved
-                ? 'Votre document « '.$document->label.' » a été validé par '.$actor->name.'.'
-                : 'Votre document « '.$document->label.' » a été rejeté par '.$actor->name.' : '.$document->reject_reason;
+        $serviceId = $document->space === 'cabinet' ? $document->folder?->department_id : null;
 
-            $this->send(User::query()->whereKey($document->depositor_id)->get(), $actor,
-                $approved ? 'notify.validation' : 'notify.rejection',
-                $approved ? 'document.approved' : 'document.rejected',
-                $approved ? 'circle-check' : 'circle-x', $text, '/validations');
+        return $serviceId !== null
+            // Entreprise (02/12/2026) : le responsable du service du dossier.
+            ? $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)->where('department_id', $serviceId)->get()
+            : ($document->space === 'cabinet' || ($document->client !== null && ! $document->client->departments()->exists())
+            ? $this->companyUsers((int) $document->company_id)->role(RoleName::Director->value)->get()
+            : $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)
+                ->whereIn('department_id', $document->client?->departments()->pluck('departments.id') ?? collect())
+                ->get());
+    }
+
+    /**
+     * Décision prévenue au déposant : approved (validé), rejected (rejeté) ou correction (à corriger).
+     */
+    public function documentDecided(Document $document, User $actor, string $outcome): void
+    {
+        $this->safely(function () use ($document, $actor, $outcome) {
+            [$text, $setting, $kind, $icon] = match ($outcome) {
+                'approved' => ['Votre document « '.$document->label.' » a été validé par '.$actor->name.'.',
+                    'notify.validation', 'document.approved', 'circle-check'],
+                'correction' => ['Votre document « '.$document->label.' » est à corriger, à la demande de '.$actor->name.' : '.$document->reject_reason,
+                    'notify.rejection', 'document.correction', 'pencil'],
+                default => ['Votre document « '.$document->label.' » a été rejeté par '.$actor->name.' : '.$document->reject_reason,
+                    'notify.rejection', 'document.rejected', 'circle-x'],
+            };
+
+            $this->send(User::query()->whereKey($document->depositor_id)->get(), $actor, $setting, $kind, $icon, $text, '/validations');
         });
     }
 

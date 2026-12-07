@@ -60,6 +60,10 @@ class DocumentTypeController extends Controller
             ? $data['code']
             : CodeGenerator::next($data['name'], fn (string $c) => DocumentType::withoutGlobalScopes()
                 ->where('company_id', $companyId)->where('code', $c)->exists());
+        // Circuit choisi à la création (07/12/2026, série 2, point 4) : le type est soumis à validation.
+        if (array_key_exists('validation_circuit_id', $data)) {
+            $data['requires_validation'] = $data['validation_circuit_id'] !== null;
+        }
         $space = str_starts_with($data['target'], 'cab/') ? 'cabinet' : 'client';
         $type = DocumentType::create($data + [
             'space' => $space,
@@ -83,11 +87,21 @@ class DocumentTypeController extends Controller
     {
         Gate::authorize('update', $documentType);
 
-        $before = $documentType->only(['name', 'requires_validation', 'is_active']);
-        $documentType->update($request->validated());
+        $before = $documentType->only(['name', 'requires_validation', 'validation_circuit_id', 'is_active']);
+        $data = $request->validated();
+
+        // Circuit (07/12/2026, série 2, point 4) : choisir un circuit soumet le type à validation ;
+        // « aucun » l'en retire.
+        if (array_key_exists('validation_circuit_id', $data)) {
+            $data['requires_validation'] = $data['validation_circuit_id'] !== null;
+        } elseif (($data['requires_validation'] ?? null) === false) {
+            $data['validation_circuit_id'] = null;
+        }
+
+        $documentType->update($data);
         $changes = array_diff_assoc(
-            array_map('strval', $documentType->only(array_keys($request->validated()))),
-            array_map('strval', array_intersect_key($before, $request->validated())),
+            array_map('strval', $documentType->only(array_keys($data))),
+            array_map('strval', array_intersect_key($before, $data)),
         );
 
         if ($changes) {

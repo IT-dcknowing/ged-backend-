@@ -200,7 +200,7 @@ class DocumentValidationTest extends TestCase
 
         $validator = $this->actingAs($this->manager)->getJson('/api/v1/validations')->assertOk();
         $validator->assertJsonPath('meta.mode', 'validator')->assertJsonPath('meta.tab', 'attente');
-        $this->assertSame(['attente' => 1, 'verification' => 0, 'valide' => 0, 'rejete' => 1, 'brouillon' => 0], $validator->json('meta.counts'));
+        $this->assertSame(['attente' => 1, 'verification' => 0, 'valide' => 0, 'correction' => 0, 'rejete' => 1, 'brouillon' => 0], $validator->json('meta.counts'));
         $this->assertSame($pending, $validator->json('data.0.id'));
         $this->assertSame(['Comptabilité'], $validator->json('data.0.client.departments'));
         $this->assertSame(['count' => 1, 'mode' => 'validator'], $this->actingAs($this->manager)->getJson('/api/v1/validations/summary')->json());

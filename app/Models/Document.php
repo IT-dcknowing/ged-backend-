@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
     'company_id', 'space', 'client_id', 'folder_id', 'document_type_id', 'stored_name', 'label', 'tiers',
     'amount', 'document_date', 'status', 'current_version_id', 'versions_count', 'depositor_id',
     'validator_id', 'submitted_at', 'decided_at', 'reject_reason',
+    'validation_steps', 'validation_step', 'validation_step_type', 'validation_step_role',
 ])]
 class Document extends Model
 {
@@ -40,6 +41,9 @@ class Document extends Model
 
     public const STATUS_REJECTED = 'rejete';
 
+    /** Correction demandée par un valideur (série 2, point 4) : retour au déposant, reprise à l'étape 1. */
+    public const STATUS_CORRECTION = 'correction';
+
     public const STATUS_LABELS = [
         self::STATUS_DEPOSITED => 'Déposé',
         self::STATUS_DRAFT => 'Brouillon',
@@ -47,10 +51,11 @@ class Document extends Model
         self::STATUS_REVIEW => 'En cours de vérification',
         self::STATUS_APPROVED => 'Validé',
         self::STATUS_REJECTED => 'Rejeté',
+        self::STATUS_CORRECTION => 'À corriger',
     ];
 
     /** Statuts du circuit de validation (tout sauf « Déposé »). */
-    public const WORKFLOW_STATUSES = [self::STATUS_DRAFT, self::STATUS_PENDING, self::STATUS_REVIEW, self::STATUS_APPROVED, self::STATUS_REJECTED];
+    public const WORKFLOW_STATUSES = [self::STATUS_DRAFT, self::STATUS_PENDING, self::STATUS_REVIEW, self::STATUS_APPROVED, self::STATUS_REJECTED, self::STATUS_CORRECTION];
 
     /**
      * @return array<string, string>
@@ -64,6 +69,8 @@ class Document extends Model
             'deleted_at' => 'datetime',
             'submitted_at' => 'datetime',
             'decided_at' => 'datetime',
+            'validation_steps' => 'array',
+            'validation_step' => 'integer',
         ];
     }
 
@@ -181,24 +188,32 @@ class Document extends Model
         }
 
         $query->visibleTo($user);
+        $companyWide = $user->hasCompanyWideScope();
 
-        if ($user->hasCompanyWideScope()) {
-            return;
-        }
-
-        if ($user->hasDepartmentScope() && $user->department_id !== null) {
-            $query->where(fn (Builder $scope) => $scope
+        // Documents dont le département est celui du compte (Responsable de département).
+        $department = $user->hasDepartmentScope() && $user->department_id !== null
+            ? fn (Builder $scope) => $scope
                 // Cabinet : clients suivis par le département.
-                ->where(fn (Builder $clients) => $clients->where('space', 'client')
-                    ->whereIn('client_id', DB::table('client_department')->where('department_id', $user->department_id)->select('client_id')))
+                ->where(fn (Builder $clients) => $clients->where('documents.space', 'client')
+                    ->whereIn('documents.client_id', DB::table('client_department')->where('department_id', $user->department_id)->select('client_id')))
                 // Entreprise (02/12/2026) : documents des dossiers du service.
-                ->orWhere(fn (Builder $service) => $service->where('space', 'cabinet')
-                    ->whereIn('folder_id', DB::table('folders')->where('department_id', $user->department_id)->select('id'))));
+                ->orWhere(fn (Builder $service) => $service->where('documents.space', 'cabinet')
+                    ->whereIn('documents.folder_id', DB::table('folders')->where('department_id', $user->department_id)->select('id')))
+            : null;
 
-            return;
-        }
-
-        $query->whereRaw('1 = 0');
+        // Circuits (07/12/2026, série 2, point 4) : le valideur dépend de l'étape en cours. Même règle
+        // que DocumentValidationService::matchesStep.
+        $query->where(function (Builder $step) use ($user, $companyWide, $department) {
+            $step->where(fn (Builder $perimeter) => $perimeter
+                ->where(fn (Builder $type) => $type->whereNull('documents.validation_step_type')
+                    ->orWhere('documents.validation_step_type', ValidationCircuitStep::PERIMETER))
+                ->when(! $companyWide, fn (Builder $q) => $department !== null ? $q->where($department) : $q->whereRaw('1 = 0')))
+                ->orWhere(fn (Builder $role) => $role->where('documents.validation_step_type', ValidationCircuitStep::ROLE)
+                    ->whereIn('documents.validation_step_role', $user->getRoleNames()->all()))
+                ->when($companyWide, fn (Builder $q) => $q->orWhere('documents.validation_step_type', ValidationCircuitStep::DIRECTION))
+                ->when($department !== null, fn (Builder $q) => $q->orWhere(fn (Builder $manager) => $manager
+                    ->where('documents.validation_step_type', ValidationCircuitStep::DEPARTMENT_MANAGER)->where($department)));
+        });
     }
 
     /**

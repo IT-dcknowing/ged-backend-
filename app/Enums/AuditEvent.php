@@ -70,6 +70,10 @@ enum AuditEvent: string
     case DocumentTakenInCharge = 'document.taken_in_charge';
     case DocumentApproved = 'document.approved';
     case DocumentRejected = 'document.rejected';
+    case DocumentStepApproved = 'document.step_approved';
+    case DocumentCorrectionRequested = 'document.correction_requested';
+    case ValidationCircuitSaved = 'admin.validation-circuit.saved';
+    case ValidationCircuitDeleted = 'admin.validation-circuit.deleted';
     case ExerciseCreated = 'admin.exercise.created';
     case ExerciseClosed = 'admin.exercise.closed';
     case ExerciseReopened = 'admin.exercise.reopened';
@@ -152,6 +156,10 @@ enum AuditEvent: string
             self::DocumentTakenInCharge => 'Prise en charge pour vérification',
             self::DocumentApproved => 'Validation de document',
             self::DocumentRejected => 'Rejet de document',
+            self::DocumentStepApproved => 'Étape de validation approuvée',
+            self::DocumentCorrectionRequested => 'Correction demandée sur un document',
+            self::ValidationCircuitSaved => 'Circuit de validation enregistré',
+            self::ValidationCircuitDeleted => 'Circuit de validation supprimé',
             self::ExerciseCreated => 'Création d\'exercice',
             self::ExerciseClosed => 'Clôture d\'exercice',
             self::ExerciseReopened => 'Réouverture d\'exercice',

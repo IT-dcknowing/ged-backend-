@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Exemples : DECL (déclarations), FACT (factures), BIL (bilans), …
  * Un type appartient à une catégorie et peut être soumis à validation.
  */
-#[Fillable(['company_id', 'document_category_id', 'space', 'code', 'name', 'target', 'cabinet_only', 'position', 'requires_validation', 'is_active', 'file_extensions', 'description'])]
+#[Fillable(['company_id', 'document_category_id', 'space', 'code', 'name', 'target', 'cabinet_only', 'position', 'requires_validation', 'validation_circuit_id', 'is_active', 'file_extensions', 'description'])]
 class DocumentType extends Model
 {
     use BelongsToCompany;
@@ -32,6 +32,29 @@ class DocumentType extends Model
     public function targetsExercise(): bool
     {
         return str_starts_with((string) $this->target, 'ex/');
+    }
+
+    /**
+     * @return BelongsTo<ValidationCircuit, $this>
+     */
+    public function circuit(): BelongsTo
+    {
+        return $this->belongsTo(ValidationCircuit::class, 'validation_circuit_id');
+    }
+
+    /**
+     * Circuit suivi par les documents du type (07/12/2026, série 2, point 4) : le sien, sinon le
+     * circuit par défaut de l'organisation ; aucun si le type ne demande pas de validation.
+     */
+    public function effectiveCircuit(): ?ValidationCircuit
+    {
+        if (! $this->requires_validation) {
+            return null;
+        }
+
+        return ($this->validation_circuit_id !== null
+            ? ValidationCircuit::query()->withoutGlobalScopes()->where('company_id', $this->company_id)->find($this->validation_circuit_id)
+            : null) ?? ValidationCircuit::defaultFor((int) $this->company_id);
     }
 
     /**

@@ -6,7 +6,6 @@ use App\Enums\AuditEvent;
 use App\Jobs\ProcessDocumentVersion;
 use App\Models\Client;
 use App\Models\Document;
-use App\Models\DocumentDecision;
 use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
@@ -176,15 +175,9 @@ class DocumentService
                     // Étape 3 : antivirus différé, texte, index, aperçu Office (après validation de la transaction).
                     ProcessDocumentVersion::dispatch($version->id);
 
+                    // Circuit du type (07/12/2026, série 2, point 4) : copie des étapes, étape 1.
                     if ($status === Document::STATUS_PENDING) {
-                        DocumentDecision::create([
-                            'company_id' => $document->company_id,
-                            'document_id' => $document->id,
-                            'user_id' => $actor->id,
-                            'action' => DocumentDecision::SUBMITTED,
-                            'version_number' => 1,
-                            'created_at' => now(),
-                        ]);
+                        $this->validation->enterCircuit($document, $actor);
                     }
 
                     $this->audit->log(AuditEvent::DocumentDeposited, true, details: [
@@ -205,9 +198,7 @@ class DocumentService
         }
 
         foreach ($documents as $document) {
-            if ($document->status === Document::STATUS_PENDING) {
-                $this->notifications->documentSubmitted($document, $actor);
-            }
+            $this->validation->notifyCurrentStep($document, $actor);
         }
 
         $this->quota->afterGrowth((int) $folder->company_id, $usedBefore, $actor);

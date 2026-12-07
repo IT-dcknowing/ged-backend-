@@ -81,7 +81,7 @@ class DocumentPolicy
      */
     public function submit(User $user, Document $document): bool
     {
-        return $document->status === Document::STATUS_DRAFT
+        return in_array($document->status, [Document::STATUS_DRAFT, Document::STATUS_CORRECTION], true)
             && $document->depositor_id === $user->id
             && $user->checkPermissionTo(PermissionName::DocumentsSubmit->value)
             && $this->view($user, $document);
@@ -107,20 +107,8 @@ class DocumentPolicy
             return false;
         }
 
-        if ($user->hasCompanyWideScope()) {
-            return true;
-        }
-
-        if (! $user->hasDepartmentScope() || $user->department_id === null) {
-            return false;
-        }
-
-        // Entreprise (02/12/2026) : le responsable valide les documents des dossiers de son service.
-        if ($document->space === 'cabinet') {
-            return $document->folder !== null && (int) $document->folder->department_id === (int) $user->department_id;
-        }
-
-        return isset(AccessCache::departmentClientIds($user)[(int) $document->client_id]);
+        // Circuits (07/12/2026, série 2, point 4) : le valideur dépend de l'étape en cours.
+        return DocumentValidationService::matchesStep($user, $document);
     }
 
     /**

@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\PermanentFolderController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\ValidationCircuitController;
 use App\Http\Controllers\Api\V1\ValidationController;
 use Illuminate\Support\Facades\Route;
 
@@ -118,6 +119,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
             Route::patch('/document-categories/{category}', [SettingsController::class, 'renameCategory'])->name('document-categories.rename');
             Route::patch('/settings/rubrics/{folder}', [SettingsController::class, 'updateRubricAccess'])->name('settings.rubrics.update');
+            // Circuits de validation réutilisables (07/12/2026, série 2, point 4).
+            Route::middleware('permission:settings.documentary')->group(function () {
+                Route::get('/settings/validation-circuits', [ValidationCircuitController::class, 'index'])->name('validation-circuits.index');
+                Route::post('/settings/validation-circuits', [ValidationCircuitController::class, 'store'])->name('validation-circuits.store');
+                Route::put('/settings/validation-circuits/{circuit}', [ValidationCircuitController::class, 'update'])->name('validation-circuits.update');
+                Route::delete('/settings/validation-circuits/{circuit}', [ValidationCircuitController::class, 'destroy'])->name('validation-circuits.destroy');
+            });
 
             /*
             | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :
@@ -171,6 +179,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/documents/{document}/take', [ValidationController::class, 'take'])->name('documents.take');
             Route::post('/documents/{document}/approve', [ValidationController::class, 'approve'])->name('documents.approve');
             Route::post('/documents/{document}/reject', [ValidationController::class, 'reject'])->name('documents.reject');
+            Route::post('/documents/{document}/correction', [ValidationController::class, 'requestCorrection'])->name('documents.correction');
             // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
             Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
             Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');

@@ -29,6 +29,8 @@ class StoreDocumentTypeRequest extends FormRequest
             'name' => ['required', 'string', 'min:3', 'max:120'],
             'target' => ['required', 'string', Rule::in(array_column(DocumentTree::targets($this->user()?->company?->organizationType()), 'key'))],
             'requires_validation' => ['sometimes', 'boolean'],
+            'validation_circuit_id' => ['sometimes', 'nullable', 'integer',
+                Rule::exists('validation_circuits', 'id')->where('company_id', $this->user()?->company_id)],
             'cabinet_only' => ['sometimes', 'boolean'],
         ];
     }
@@ -43,6 +45,7 @@ class StoreDocumentTypeRequest extends FormRequest
             'code.unique' => 'Ce code est déjà utilisé.',
             'target.in' => 'Choisissez la rubrique de rangement.',
             'document_category_id.exists' => 'Choisissez une catégorie.',
+            'validation_circuit_id.exists' => 'Circuit de validation inconnu.',
         ];
     }
 }
