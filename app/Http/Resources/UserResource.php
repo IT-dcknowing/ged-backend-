@@ -48,6 +48,8 @@ class UserResource extends JsonResource
             'is_primary' => (bool) $this->is_primary,
             'must_change_password' => (bool) $this->must_change_password,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
+            // Déconnexion après inactivité (règle E1), en minutes : l'interface s'y cale.
+            'session_idle_minutes' => (int) config('session.lifetime'),
         ];
     }
 }

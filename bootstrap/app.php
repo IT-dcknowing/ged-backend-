@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\ServerConfigurationException;
+use App\Http\Middleware\EnforceIdleTimeout;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureOrganizationMember;
 use App\Http\Middleware\EnsureOrganizationModule;
@@ -34,6 +35,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Une seule transaction (une seule synchronisation disque) par requête d'écriture.
         $middleware->appendToGroup('api', SingleTransactionWrites::class);
+
+        // Déconnexion après 30 minutes d'inactivité réelle (règle E1) : les rafraîchissements
+        // automatiques de l'interface (en-tête X-GED-Background) ne prolongent pas la session.
+        $middleware->appendToGroup('api', EnforceIdleTimeout::class);
 
         $middleware->alias([
             'account.active' => EnsureAccountIsActive::class,
