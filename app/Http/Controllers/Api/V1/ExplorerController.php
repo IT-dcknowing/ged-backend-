@@ -12,7 +12,7 @@ use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
 use App\Models\ValidationCircuit;
-use App\Services\Documents\Processing\TextIndex;
+use App\Services\Documents\Search\DocumentSearch;
 use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentReferentialService;
 use App\Services\Organisation\DocumentStorageService;
@@ -179,14 +179,10 @@ class ExplorerController extends Controller
                 ->when($data['client_id'] ?? null, fn ($q, $id) => $q->where('client_id', $id));
         }
 
-        if (filled($data['q'] ?? null)) {
-            $term = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtolower($data['q'])).'%';
-            // Étape 3 (T3) : aussi dans le contenu des fichiers (index de mots chiffrés).
-            $content = app(TextIndex::class)->matchingIds((string) $data['q'], (int) $request->user()->company_id);
-            $query->where(fn ($q) => $q->whereRaw('lower(stored_name) like ?', [$term])
-                ->orWhereRaw('lower(label) like ?', [$term])
-                ->orWhereRaw('lower(tiers) like ?', [$term])
-                ->when($content, fn ($w) => $w->orWhereIn('id', $content)));
+        // Moteur de recherche documentaire (série 2, point 20) : chaque mot dans les métadonnées,
+        // l'emplacement ou le contenu (index de mots chiffrés).
+        if (filled($data['q'] ?? null) && ! app(DocumentSearch::class)->apply($query, (string) $data['q'], $user)) {
+            $query->whereRaw('1 = 0');
         }
 
         return DocumentResource::collection($query->orderByDesc('document_date')->orderByDesc('id')->limit(500)->get());

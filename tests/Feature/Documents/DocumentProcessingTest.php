@@ -108,7 +108,7 @@ class DocumentProcessingTest extends TestCase
         return Pdf::loadHTML('<html><body>'.$html.'</body></html>')->output();
     }
 
-    public function test_the_text_of_a_document_is_encrypted_and_searchable_by_whole_words(): void
+    public function test_the_text_of_a_document_is_encrypted_and_searchable_by_words_and_word_beginnings(): void
     {
         $document = $this->deposit(UploadedFile::fake()->createWithContent('note.txt', "Contrat de bail commercial\nLoyer trimestriel Plateau Abidjan\n"), 'FACT-ACH');
         $version = $this->version($document);
@@ -129,7 +129,9 @@ class DocumentProcessingTest extends TestCase
             ->assertJsonPath('documents.0.id', $document->id)
             ->assertJsonPath('documents.0.in_content', true);
         $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=loyer cocody')->assertOk()->assertJsonCount(0, 'documents');
-        $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=plate')->assertOk()->assertJsonCount(0, 'documents');
+        // Série 2, point 20 : un début de mot (3 caractères au moins) suffit.
+        $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=plate')->assertOk()->assertJsonPath('documents.0.id', $document->id);
+        $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=lateau')->assertOk()->assertJsonCount(0, 'documents');
 
         // Recherche de l'Explorateur, également par le contenu.
         $this->actingAs($this->collaborator)->getJson('/api/v1/explorer/documents?space=client&client_id='.$this->client->id.'&q=trimestriel')
@@ -161,7 +163,9 @@ class DocumentProcessingTest extends TestCase
         ])->assertOk()->assertJsonPath('data.suggestions', null)->assertJsonPath('data.amount', 1250000);
         $this->assertSame(1, AuditLog::query()->where('event', AuditEvent::DocumentSuggestionsApplied)->count());
 
-        $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=kanga facture')->assertOk()->assertJsonPath('documents.0.id', $document->id);
+        // Les deux factures de KANGA répondent (type « Facture fournisseur ») ; « payer » n'est que dans le PDF.
+        $this->assertContains($document->id, array_column($this->actingAs($this->collaborator)->getJson('/api/v1/search?q=kanga facture')->assertOk()->json('documents'), 'id'));
+        $this->actingAs($this->collaborator)->getJson('/api/v1/search?q=kanga payer')->assertOk()->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.id', $document->id);
     }
 
     public function test_an_infected_upload_is_refused_and_nothing_is_stored(): void

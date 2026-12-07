@@ -92,5 +92,10 @@ class AppServiceProvider extends ServiceProvider
         // et par compte, pour freiner l'aspiration massive de documents.
         RateLimiter::for('document-files', fn (Request $request) => Limit::perMinute(120)
             ->by('document-files|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Recherche documentaire (série 2, point 20) : les extraits déchiffrent du texte, 90 pages
+        // de résultats par minute et par compte suffisent à une recherche au fil de la saisie.
+        RateLimiter::for('document-search', fn (Request $request) => Limit::perMinute(90)
+            ->by('document-search|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
     }
 }

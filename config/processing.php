@@ -49,6 +49,8 @@ return [
     // Texte extrait : taille maximale conservée et nombre maximal de mots indexés par document.
     'max_text_bytes' => (int) env('GED_MAX_TEXT_BYTES', 2 * 1024 * 1024),
     'max_tokens' => (int) env('GED_MAX_TOKENS', 20000),
+    // Débuts de mots indexés (recherche partielle « fact » → « facture », série 2, point 20).
+    'max_prefix_tokens' => (int) env('GED_MAX_PREFIX_TOKENS', 60000),
 
     // Hébergement sans processus permanent (cPanel) : file vidée chaque minute par le planificateur.
     'queue_via_scheduler' => (bool) env('GED_QUEUE_VIA_SCHEDULER', false),

@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DelegationController;
 use App\Http\Controllers\Api\V1\DepartmentController;
 use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentSearchController;
 use App\Http\Controllers\Api\V1\DocumentShareController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
@@ -165,6 +166,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
             // En-tête (maquette : renderHeader) : recherche globale et notifications du compte.
             Route::get('/search', SearchController::class)->name('search');
+            // Recherche documentaire avancée (série 2, point 20) : mots, filtres, extraits, page par page.
+            Route::get('/search/documents', [DocumentSearchController::class, 'index'])->middleware('throttle:document-search')->name('search.documents');
+            Route::get('/search/documents/filters', [DocumentSearchController::class, 'filters'])->name('search.documents.filters');
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
             Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
             Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id')->name('notifications.read');
