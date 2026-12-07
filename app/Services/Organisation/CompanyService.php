@@ -138,11 +138,11 @@ class CompanyService
     }
 
     /**
-     * Crée un Administrateur de compagnie : mot de passe généré (affiché une seule fois) ou défini par
-     * le Super Administrateur, changement à la première connexion exigé ou non.
+     * Crée un Administrateur de compagnie : mot de passe généré ou défini par le Super Administrateur,
+     * changement à la première connexion exigé ou non ; identifiants envoyés par e-mail au titulaire.
      *
      * @param  array{name: string, email: string, password?: string|null, must_change_password?: bool}  $data
-     * @return array{0: User, 1: string|null}
+     * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
      */
     public function createAdministrator(Company $company, array $data, User $actor): array
     {

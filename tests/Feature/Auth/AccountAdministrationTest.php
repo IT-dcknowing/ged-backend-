@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Security\LoginLockoutService;
 use App\Services\Security\UserAdministrationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
@@ -232,9 +233,13 @@ class AccountAdministrationTest extends TestCase
         $user = $this->makeUser(attributes: ['email' => 'f.bamba@exemple.test']);
         $this->insertSession($user, 'session-1');
 
-        $temporary = $this->actingAs($admin)->postJson("/api/v1/admin/users/{$user->id}/reset-password")
+        Notification::fake();
+        $this->actingAs($admin)->postJson("/api/v1/admin/users/{$user->id}/reset-password")
             ->assertOk()
-            ->json('temporary_password');
+            ->assertJsonMissingPath('temporary_password')
+            ->assertJsonPath('credentials_sent', true)
+            ->assertJsonPath('message', 'Nouveau mot de passe généré, toutes les sessions de ce compte ont été fermées. Les identifiants de connexion ont été envoyés par e-mail à f.bamba@exemple.test.');
+        $temporary = $this->credentialsSentTo('f.bamba@exemple.test');
 
         $this->assertSame(0, $this->sessionCount($user));
         $this->assertTrue($user->fresh()->must_change_password);

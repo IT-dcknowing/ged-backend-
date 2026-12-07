@@ -16,6 +16,7 @@ use App\Services\Organisation\DocumentReferentialService;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
@@ -304,13 +305,15 @@ class MultiCompanyTest extends TestCase
     {
         $platform = $this->makeUser(RoleName::SuperAdmin);
 
+        Notification::fake();
         $response = $this->actingAs($platform)->postJson("/api/v1/companies/{$this->other->id}/administrators", [
             'name' => 'Admin Autre', 'email' => 'admin.autre@exemple.test',
         ])->assertCreated()
             ->assertJsonPath('data.role.key', 'admin_compagnie')
             ->assertJsonPath('data.company.code', 'AUT');
 
-        $this->assertIsString($response->json('temporary_password'));
+        $response->assertJsonMissingPath('temporary_password')->assertJsonPath('credentials_sent', true);
+        $this->assertIsString($this->credentialsSentTo('admin.autre@exemple.test'));
         $this->assertSame($this->other->id, User::where('email', 'admin.autre@exemple.test')->value('company_id'));
 
         $this->actingAs($platform)->getJson("/api/v1/companies/{$this->other->id}")

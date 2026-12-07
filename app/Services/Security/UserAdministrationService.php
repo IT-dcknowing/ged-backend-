@@ -5,10 +5,13 @@ namespace App\Services\Security;
 use App\Enums\AuditEvent;
 use App\Enums\RoleName;
 use App\Models\User;
+use App\Notifications\AccountCredentialsNotification;
 use App\Services\Organisation\DepartmentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Gestion des comptes par le Super Administrateur (règles B1, B2, E3, G1, G2).
@@ -27,11 +30,14 @@ class UserAdministrationService
      * Crée un compte actif avec un mot de passe temporaire à changer à la première connexion.
      *
      * Premier administrateur d'une organisation (02/12/2026) : le Super Administrateur peut définir
-     * lui-même le mot de passe (`password`, rien n'est alors renvoyé) et choisir d'exiger ou non son
-     * changement à la première connexion (`must_change_password`, exigé par défaut).
+     * lui-même le mot de passe (`password`) et choisir d'exiger ou non son changement à la première
+     * connexion (`must_change_password`, exigé par défaut).
+     *
+     * Identifiants (08/12/2026) : l'adresse e-mail et le mot de passe sont envoyés par e-mail au
+     * titulaire du compte ; l'administrateur ne voit jamais le mot de passe généré.
      *
      * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null, password?: string|null, must_change_password?: bool}  $data
-     * @return array{0: User, 1: string|null} le compte et son mot de passe généré (à afficher une seule fois), null s'il a été défini
+     * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
      */
     public function create(array $data, User $actor): array
     {
@@ -63,14 +69,17 @@ class UserAdministrationService
             return $user;
         });
 
-        // Jamais le mot de passe : seulement son origine et l'obligation de le changer.
+        $sent = $this->sendCredentials($user, $chosen ?? (string) $temporary, AccountCredentialsNotification::CREATED, $mustChange);
+
+        // Jamais le mot de passe : seulement son origine, l'obligation de le changer et l'envoi.
         $this->audit->log(AuditEvent::UserCreated, true, $user, details: [
             'role' => $data['role'],
             'password' => $chosen === null ? 'generated' : 'defined',
             'must_change_password' => $mustChange,
+            'credentials_sent' => $sent,
         ], actor: $actor);
 
-        return [$user->fresh(['department']), $temporary];
+        return [$user->fresh(['department']), $sent];
     }
 
     /**
@@ -171,8 +180,11 @@ class UserAdministrationService
 
     /**
      * Nouveau mot de passe temporaire : sessions fermées, verrouillage levé, changement obligatoire.
+     * Le mot de passe est envoyé par e-mail au titulaire (08/12/2026), jamais renvoyé à l'administrateur.
+     *
+     * @return bool vrai si l'e-mail est parti
      */
-    public function resetPassword(User $user, User $actor): string
+    public function resetPassword(User $user, User $actor): bool
     {
         $this->ensurePrimaryIsProtected($user, $actor, 'user', 'réinitialiser le mot de passe de');
 
@@ -181,9 +193,34 @@ class UserAdministrationService
         $closed = $this->sessions->forUser($user);
         $this->lockouts->clear($user->email);
 
-        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: ['sessions_closed' => $closed], actor: $actor);
+        $sent = $this->sendCredentials($user, $temporary, AccountCredentialsNotification::RESET, true);
 
-        return $temporary;
+        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: ['sessions_closed' => $closed, 'credentials_sent' => $sent], actor: $actor);
+
+        return $sent;
+    }
+
+    /**
+     * Envoie les identifiants au titulaire. Un échec de la messagerie n'empêche pas l'opération :
+     * il est journalisé (sans le mot de passe) et signalé à l'administrateur, qui pourra renvoyer
+     * de nouveaux identifiants une fois la messagerie rétablie.
+     */
+    private function sendCredentials(User $user, #[\SensitiveParameter] string $password, string $reason, bool $mustChange): bool
+    {
+        try {
+            $user->notify(new AccountCredentialsNotification($password, $reason, $mustChange));
+
+            return true;
+        } catch (Throwable $e) {
+            Log::error('Envoi des identifiants de connexion impossible.', [
+                'user_id' => $user->id,
+                'reason' => $reason,
+                'exception' => $e::class,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 
     public function unlock(User $user, User $actor): void

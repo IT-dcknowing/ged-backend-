@@ -4,9 +4,11 @@ namespace Tests\Feature\Auth\Concerns;
 
 use App\Enums\RoleName;
 use App\Models\User;
+use App\Notifications\AccountCredentialsNotification;
 use App\Services\Security\PasswordService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 
 /**
@@ -38,6 +40,23 @@ trait InteractsWithAuth
         app(PasswordService::class)->recordCurrent($user);
 
         return $user->fresh();
+    }
+
+    /**
+     * Mot de passe reçu par e-mail par le titulaire du compte (08/12/2026) : il n'est jamais renvoyé
+     * à l'administrateur. Notification::fake() doit précéder la création ou la réinitialisation.
+     */
+    protected function credentialsSentTo(string $email): string
+    {
+        $user = User::query()->withoutGlobalScopes()->where('email', $email)->sole();
+        $password = null;
+        Notification::assertSentTo($user, AccountCredentialsNotification::class, function (AccountCredentialsNotification $mail) use (&$password) {
+            $password = $mail->password;
+
+            return true;
+        });
+
+        return (string) $password;
     }
 
     protected function defaultCompanyId(): int

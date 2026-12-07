@@ -75,16 +75,14 @@ class UserController extends Controller
 
     public function store(StoreUserRequest $request): JsonResponse
     {
-        [$user, $temporary] = $this->admin->create(
+        [$user, $sent] = $this->admin->create(
             [...$request->validated(), 'company_id' => $request->targetCompanyId()],
             $request->user(),
         );
 
+        // Le mot de passe n'est jamais renvoyé : il part par e-mail au titulaire du compte (08/12/2026).
         return (new AdminUserResource($user))
-            ->additional([
-                'temporary_password' => $temporary,
-                'message' => 'Compte créé. Communiquez ce mot de passe temporaire à la personne : il ne sera plus affiché.',
-            ])
+            ->additional(self::credentialsOutcome($user, $sent, 'Compte créé.'))
             ->response()
             ->setStatusCode(201);
     }
@@ -106,12 +104,24 @@ class UserController extends Controller
 
     public function resetPassword(Request $request, User $user): JsonResponse
     {
-        $temporary = $this->admin->resetPassword($user, $request->user());
+        $sent = $this->admin->resetPassword($user, $request->user());
 
-        return response()->json([
-            'temporary_password' => $temporary,
-            'message' => 'Nouveau mot de passe temporaire généré. Toutes les sessions de ce compte ont été fermées.',
-        ]);
+        return response()->json(self::credentialsOutcome($user, $sent, 'Nouveau mot de passe généré, toutes les sessions de ce compte ont été fermées.'));
+    }
+
+    /**
+     * Réponse après l'envoi des identifiants : jamais le mot de passe, seulement le résultat de l'envoi.
+     *
+     * @return array{credentials_sent: bool, message: string}
+     */
+    public static function credentialsOutcome(User $user, bool $sent, string $done): array
+    {
+        return [
+            'credentials_sent' => $sent,
+            'message' => $sent
+                ? $done.' Les identifiants de connexion ont été envoyés par e-mail à '.$user->email.'.'
+                : $done.' L\'e-mail des identifiants n\'a pas pu être envoyé : vérifiez la messagerie du serveur, puis utilisez « Renvoyer les identifiants » sur ce compte.',
+        ];
     }
 
     public function unlock(Request $request, User $user): JsonResponse

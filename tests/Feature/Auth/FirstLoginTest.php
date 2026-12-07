@@ -7,6 +7,7 @@ use App\Enums\RoleName;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
@@ -29,10 +30,14 @@ class FirstLoginTest extends TestCase
     {
         $admin = $this->makeUser(RoleName::CompanyAdmin, ['email' => 'admin@exemple.test']);
 
-        $temporary = $this->actingAs($admin)
+        Notification::fake();
+        $this->actingAs($admin)
             ->postJson('/api/v1/admin/users', ['name' => 'Nouveau Compte', 'email' => $email, 'role' => 'collaborateur'])
             ->assertCreated()
-            ->json('temporary_password');
+            // Jamais montré à l'administrateur : envoyé par e-mail au titulaire (08/12/2026).
+            ->assertJsonMissingPath('temporary_password')
+            ->assertJsonPath('credentials_sent', true);
+        $temporary = $this->credentialsSentTo($email);
 
         $this->newBrowser();
 

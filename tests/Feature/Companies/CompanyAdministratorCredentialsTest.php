@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
@@ -45,11 +46,13 @@ class CompanyAdministratorCredentialsTest extends TestCase
 
     public function test_the_super_administrator_defines_the_password_without_forcing_a_change(): void
     {
+        Notification::fake();
         $response = $this->createAdministrator([
             'password' => 'AcmeAdmin2026', 'password_confirmation' => 'AcmeAdmin2026', 'must_change_password' => false,
         ])->assertCreated()
-            ->assertJsonPath('temporary_password', null)
-            ->assertJsonPath('message', 'Administrateur créé avec le mot de passe que vous avez défini.');
+            ->assertJsonMissingPath('temporary_password')
+            ->assertJsonPath('message', 'Administrateur créé. Les identifiants de connexion ont été envoyés par e-mail à admin@acme.test.');
+        $this->assertSame('AcmeAdmin2026', $this->credentialsSentTo('admin@acme.test'));
 
         $admin = User::where('email', 'admin@acme.test')->sole();
         $this->assertTrue(Hash::check('AcmeAdmin2026', $admin->password));
@@ -69,8 +72,9 @@ class CompanyAdministratorCredentialsTest extends TestCase
 
     public function test_a_generated_password_is_shown_once_and_the_change_can_be_required_or_not(): void
     {
-        $generated = $this->createAdministrator(['must_change_password' => false])->assertCreated()->json('temporary_password');
-        $this->assertIsString($generated);
+        Notification::fake();
+        $this->createAdministrator(['must_change_password' => false])->assertCreated()->assertJsonMissingPath('temporary_password');
+        $this->assertSame(14, strlen($this->credentialsSentTo('admin@acme.test')));
         $this->assertFalse(User::where('email', 'admin@acme.test')->sole()->must_change_password);
 
         // Sans précision, le changement reste exigé (comportement d'origine).

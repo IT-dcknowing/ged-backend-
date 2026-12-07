@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Companies\StoreCompanyAdministratorRequest;
 use App\Http\Requests\Companies\StoreCompanyRequest;
@@ -88,19 +89,14 @@ class CompanyController extends Controller
     }
 
     /**
-     * Crée un Administrateur de compagnie ; son mot de passe temporaire n'est affiché qu'une fois.
+     * Crée un Administrateur de compagnie ; ses identifiants lui sont envoyés par e-mail (08/12/2026).
      */
     public function storeAdministrator(StoreCompanyAdministratorRequest $request, Company $company): JsonResponse
     {
-        [$user, $temporary] = $this->companies->createAdministrator($company, $request->validated(), $request->user());
+        [$user, $sent] = $this->companies->createAdministrator($company, $request->validated(), $request->user());
 
         return (new AdminUserResource($user->load('company')))
-            ->additional([
-                'temporary_password' => $temporary,
-                'message' => $temporary !== null
-                    ? 'Administrateur créé. Communiquez ce mot de passe à la personne : il ne sera plus affiché.'
-                    : 'Administrateur créé avec le mot de passe que vous avez défini.',
-            ])
+            ->additional(UserController::credentialsOutcome($user, $sent, 'Administrateur créé.'))
             ->response()
             ->setStatusCode(201);
     }
