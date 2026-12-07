@@ -119,6 +119,7 @@ class EnterpriseOrganizationTest extends TestCase
     public function test_documents_are_named_with_the_enterprise_code_and_the_type_is_fixed(): void
     {
         $admin = $this->member(RoleName::CompanyAdmin);
+        $this->member(RoleName::Director); // autre valideur que le déposant
 
         $this->deposit($admin, $this->serviceFolder('FIN'), 'FACT-FRS', 'Facture energie')->assertCreated()
             ->assertJsonPath('data.0.name', '2026-03-15_ACME_FACT-FRS_Fournisseur-SA_Facture-energie.txt');
@@ -189,6 +190,7 @@ class EnterpriseOrganizationTest extends TestCase
     public function test_the_enterprise_dashboard_shows_services_instead_of_clients(): void
     {
         $admin = $this->member(RoleName::CompanyAdmin);
+        $this->member(RoleName::Director); // autre valideur que le déposant
         $this->deposit($admin, $this->serviceFolder('FIN'), 'FACT-FRS', 'Facture tableau de bord')->assertCreated();
 
         $data = $this->actingAs($admin)->getJson('/api/v1/dashboard')->assertOk()
@@ -216,6 +218,7 @@ class EnterpriseOrganizationTest extends TestCase
     public function test_organisations_of_different_types_stay_isolated(): void
     {
         $acmeAdmin = $this->member(RoleName::CompanyAdmin);
+        $this->member(RoleName::Director); // autre valideur que le déposant
         $cabinetAdmin = $this->makeUser(RoleName::CompanyAdmin);
         $acmeDoc = $this->deposit($acmeAdmin, $this->serviceFolder('FIN'), 'FACT-FRS', 'Confidentiel ACME')->assertCreated()->json('data.0.id');
 

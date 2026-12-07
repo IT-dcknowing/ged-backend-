@@ -31,10 +31,17 @@ use Illuminate\Validation\ValidationException;
  *   (et tracée) ; une étape sans valideur revient à la Direction. Un circuit entièrement passé
  *   demande quand même une validation de la Direction.
  * - Une nouvelle version d'un document du circuit le soumet de nouveau (RG-09).
+ * - Aucune soumission sans valideur (07/12/2026) : si personne d'autre que le déposant ne peut
+ *   valider, la soumission est refusée au lieu de laisser le document bloqué « En attente ». Les
+ *   documents bloqués en cours de circuit (valideur désactivé, rôle retiré...) sont signalés aux
+ *   administrateurs (blocked()).
  */
 class DocumentValidationService
 {
     public const REASON_MIN = 10;
+
+    public const NO_APPROVER = "Aucun valideur disponible : personne d'autre que le déposant ne peut valider ce document. "
+        .'Un administrateur doit créer un compte Directeur ou Responsable de département, ou donner le droit de valider à un rôle.';
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -97,7 +104,7 @@ class DocumentValidationService
      */
     public function approvers(Document $document): Collection
     {
-        return $this->candidates($document)
+        return $this->candidates((int) $document->company_id)
             ->filter(fn (User $user) => Gate::forUser($user)->allows('validate', $document))
             ->values();
     }
@@ -107,10 +114,30 @@ class DocumentValidationService
      *
      * @return Collection<int, User>
      */
-    private function candidates(Document $document): Collection
+    private function candidates(int $companyId): Collection
     {
-        return User::query()->where('company_id', $document->company_id)->where('is_active', true)->get()
-            ->filter(fn (User $user) => $user->checkPermissionTo(PermissionName::DocumentsValidate->value));
+        return User::query()->where('company_id', $companyId)->where('is_active', true)->get()
+            ->filter(fn (User $user) => $user->checkPermissionTo(PermissionName::DocumentsValidate->value))
+            ->values();
+    }
+
+    /**
+     * Documents en attente que personne ne peut valider à l'étape en cours (déposant exclu) :
+     * signalés aux administrateurs, qui doivent désigner un valideur.
+     *
+     * @return Collection<int, Document>
+     */
+    public function blocked(int $companyId): Collection
+    {
+        $candidates = $this->candidates($companyId);
+
+        return Document::query()->where('company_id', $companyId)
+            ->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REVIEW])
+            ->with(['folder', 'currentVersion', 'depositor:id,name'])
+            ->orderBy('submitted_at')
+            ->get()
+            ->reject(fn (Document $document) => $candidates->contains(fn (User $user) => Gate::forUser($user)->allows('validate', $document)))
+            ->values();
     }
 
     /**
@@ -134,6 +161,12 @@ class DocumentValidationService
         ]);
         $this->record($document, $actor, DocumentDecision::SUBMITTED, null);
         $this->openStep($document, 1);
+
+        // Personne pour valider (même la Direction, déposant exclu) : refus, la transaction annule tout.
+        if ($document->status === Document::STATUS_PENDING && $this->approvers($document)->isEmpty()) {
+            throw ValidationException::withMessages(['status' => self::NO_APPROVER]);
+        }
+
         $document->save();
     }
 

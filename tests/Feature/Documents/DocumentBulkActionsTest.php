@@ -12,6 +12,7 @@ use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Organisation\DocumentValidationService;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,6 +147,13 @@ class DocumentBulkActionsTest extends TestCase
         $other = $this->deposit('autre', 'RAPP', ['submit' => '0'], $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]));
         $deposited = $this->deposit('simple');
         $this->assertSame(Document::STATUS_DRAFT, $mine->status);
+
+        // Personne pour valider : la soumission est refusée, le brouillon reste brouillon.
+        $this->actingAs($this->collaborator)->postJson('/api/v1/documents/bulk/submit', ['ids' => [$mine->id]])
+            ->assertOk()->assertJsonCount(0, 'done')
+            ->assertJsonFragment(['id' => $mine->id, 'name' => $mine->stored_name, 'reason' => DocumentValidationService::NO_APPROVER]);
+        $this->assertSame(Document::STATUS_DRAFT, $mine->fresh()->status);
+        $this->makeUser(RoleName::Director);
 
         $this->actingAs($this->collaborator)->postJson('/api/v1/documents/bulk/submit', ['ids' => [$mine->id, $other->id, $deposited->id]])
             ->assertOk()

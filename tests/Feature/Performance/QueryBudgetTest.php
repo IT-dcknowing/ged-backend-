@@ -10,6 +10,7 @@ use App\Models\DocumentType;
 use App\Models\User;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -69,14 +70,14 @@ class QueryBudgetTest extends TestCase
         }
     }
 
-    private function queries(string $url): int
+    private function queries(string $url, ?User $as = null): int
     {
         $count = 0;
         DB::listen(function () use (&$count) {
             $count++;
         });
-        $this->actingAs($this->ged)->getJson($url)->assertOk();
-        DB::getEventDispatcher()->forget(\Illuminate\Database\Events\QueryExecuted::class);
+        $this->actingAs($as ?? $this->ged)->getJson($url)->assertOk();
+        DB::getEventDispatcher()->forget(QueryExecuted::class);
 
         return $count;
     }
@@ -112,10 +113,20 @@ class QueryBudgetTest extends TestCase
     public function test_validation_and_trash_lists_do_not_query_per_document(): void
     {
         $client = $this->addClient();
+        $this->makeUser(RoleName::Director);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $this->deposit($client, 2, 'RAPP');
 
         [$small, $large] = $this->measure('/api/v1/validations', fn () => $this->deposit($client, 8, 'RAPP'));
         $this->assertLessThanOrEqual($small, $large, "Validations : $small puis $large requêtes.");
+
+        // Administrateur : recherche des documents sans valideur comprise (liste et tableau de bord).
+        foreach (['/api/v1/validations', '/api/v1/dashboard'] as $url) {
+            $small = $this->queries($url, $admin);
+            $this->deposit($client, 8, 'RAPP');
+            $large = $this->queries($url, $admin);
+            $this->assertLessThanOrEqual($small, $large, "{$url} (administrateur) : $small puis $large requêtes.");
+        }
 
         $ids = Document::query()->pluck('id')->all();
         $this->actingAs($this->ged)->postJson('/api/v1/documents/bulk/trash', ['ids' => array_slice($ids, 0, 2)])->assertOk();

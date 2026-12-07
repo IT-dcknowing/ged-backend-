@@ -62,8 +62,39 @@ class ValidationController extends Controller
                 'mode' => $validator ? 'validator' : 'depositor',
                 'tab' => $tab,
                 'counts' => $counts,
+                'blocked' => $this->blockedFor($user),
             ],
         ]);
+    }
+
+    /**
+     * Documents bloqués (07/12/2026) : en attente sans personne pour les valider. Signalés aux
+     * administrateurs (users.manage), qui peuvent désigner un valideur ; seuls les documents qu'ils
+     * peuvent consulter sont nommés, les autres sont seulement comptés.
+     *
+     * @return array{count: int, documents: list<array<string, mixed>>}|null
+     */
+    private function blockedFor(User $user): ?array
+    {
+        if (! $user->can(PermissionName::UsersManage->value)) {
+            return null;
+        }
+
+        $blocked = $this->validation->blocked((int) $user->company_id);
+
+        return [
+            'count' => $blocked->count(),
+            'documents' => $blocked
+                ->filter(fn (Document $document) => Gate::forUser($user)->allows('view', $document))
+                ->take(10)
+                ->map(fn (Document $document) => [
+                    'id' => $document->id,
+                    'label' => $document->label,
+                    'name' => $document->stored_name,
+                    'depositor' => $document->depositor?->name,
+                    'submitted_at' => $document->submitted_at?->toIso8601String(),
+                ])->values()->all(),
+        ];
     }
 
     /**

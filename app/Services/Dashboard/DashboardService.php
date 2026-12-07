@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\Exercise;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Organisation\DocumentValidationService;
 use App\Services\Security\LoginLockoutService;
 use Illuminate\Database\Eloquent\Builder;
 use Spatie\Permission\Models\Role;
@@ -29,7 +30,10 @@ class DashboardService
 {
     private const ACTIVITY_SIZE = 7;
 
-    public function __construct(private readonly LoginLockoutService $lockouts) {}
+    public function __construct(
+        private readonly LoginLockoutService $lockouts,
+        private readonly DocumentValidationService $validation,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -94,7 +98,7 @@ class DashboardService
         }
 
         if ($user->can(PermissionName::UsersManage->value)) {
-            $alerts = [...$alerts, ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
+            $alerts = [...$alerts, ...$this->blockedAlerts($user), ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
         }
 
         if ($user->roleScope() === 'nominatif') {
@@ -148,7 +152,7 @@ class DashboardService
         $alerts = [];
 
         if ($user->can(PermissionName::UsersManage->value)) {
-            $alerts = [...$alerts, ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
+            $alerts = [...$alerts, ...$this->blockedAlerts($user), ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
         }
 
         if ($user->roleScope() === 'nominatif') {
@@ -277,6 +281,21 @@ class DashboardService
                 'target' => $log->actor && $log->user && $log->actor->id !== $log->user->id ? $log->user->name : null,
             ])
             ->all();
+    }
+
+    /**
+     * Documents en attente que personne ne peut valider (07/12/2026) : l'administrateur doit
+     * désigner un valideur.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function blockedAlerts(User $user): array
+    {
+        $blocked = $this->validation->blocked((int) $user->company_id)->count();
+
+        return $blocked > 0
+            ? [$this->alert('red', 'clock', "{$blocked} document(s) en attente que personne ne peut valider : désignez un valideur.", '/validations')]
+            : [];
     }
 
     /**

@@ -126,7 +126,8 @@ class DocumentRestoreAndQuotaTest extends TestCase
         // Stagiaire : pas de documents.edit, donc pas de restauration.
         $this->actingAs($intern)->postJson("/api/v1/documents/{$document->id}/versions/{$current->id}/restore")->assertForbidden();
 
-        // Document validé : la restauration le renvoie En attente (V8).
+        // Document validé : la restauration le renvoie En attente (V8), s'il existe un valideur.
+        $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->compta->id]);
         $document->forceFill(['status' => Document::STATUS_APPROVED])->save();
         $type = DocumentType::query()->find($document->document_type_id);
         $type->forceFill(['requires_validation' => true])->save();

@@ -8,10 +8,12 @@ use App\Models\AuditLog;
 use App\Models\Client;
 use App\Models\Department;
 use App\Models\Document;
+use App\Models\DocumentDecision;
 use App\Models\DocumentType;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\ValidationCircuit;
+use App\Services\Organisation\DocumentValidationService;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -252,6 +254,89 @@ class ValidationCircuitTest extends TestCase
         $id = $this->deposit($colleague, $other);
         $this->actingAs($colleague)->getJson("/api/v1/documents/{$id}")->assertJsonPath('data.validation.step_fallback', true);
         $this->act($this->manager, $id, 'approve')->assertForbidden();
+        $this->act($this->director, $id, 'approve')->assertOk()->assertJsonPath('data.status', 'valide');
+    }
+
+    public function test_a_submission_nobody_else_can_validate_is_refused(): void
+    {
+        // Sans directeur actif, le responsable est le seul valideur : son propre dépôt n'en aurait aucun.
+        $this->director->forceFill(['is_active' => false])->save();
+        Storage::fake('local');
+
+        $this->actingAs($this->manager)->post('/api/v1/documents', [
+            'space' => 'client',
+            'client_id' => $this->client->id,
+            'document_type_id' => $this->typeId('DECL-TVA'),
+            'exercise' => 2026,
+            'document_date' => '2026-10-31',
+            'label' => 'TVA octobre',
+            'files' => [UploadedFile::fake()->createWithContent('tva.pdf', '%PDF-1.4
+% seul
+%%EOF
+')],
+        ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.status.0', DocumentValidationService::NO_APPROVER);
+        $this->assertSame(0, Document::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles('documents'));
+
+        // Brouillon : le dépôt passe, la soumission est refusée et le document reste en brouillon.
+        $id = $this->actingAs($this->manager)->post('/api/v1/documents', [
+            'space' => 'client',
+            'client_id' => $this->client->id,
+            'document_type_id' => $this->typeId('DECL-TVA'),
+            'exercise' => 2026,
+            'document_date' => '2026-10-31',
+            'label' => 'TVA octobre',
+            'submit' => false,
+            'files' => [UploadedFile::fake()->createWithContent('tva.pdf', '%PDF-1.4
+% brouillon
+%%EOF
+')],
+        ], ['Accept' => 'application/json'])->assertCreated()->json('data.0.id');
+        $this->act($this->manager, $id, 'submit')->assertUnprocessable()->assertJsonPath('errors.status.0', DocumentValidationService::NO_APPROVER);
+        $this->assertSame(Document::STATUS_DRAFT, Document::query()->find($id)->status);
+        $this->assertSame(0, DocumentDecision::query()->where('document_id', $id)->count());
+
+        // Dès qu'un autre valideur existe, la soumission passe.
+        $this->director->forceFill(['is_active' => true])->save();
+        $this->act($this->manager, $id, 'submit')->assertOk()->assertJsonPath('data.status', Document::STATUS_PENDING);
+    }
+
+    public function test_documents_left_without_approver_are_reported_to_administrators(): void
+    {
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Constant Keyman']);
+        $id = $this->deposit($admin);
+
+        $this->actingAs($admin)->getJson('/api/v1/validations')->assertOk()->assertJsonPath('meta.blocked.count', 0);
+
+        // Les seuls valideurs possibles quittent l'organisation : personne d'autre que le déposant.
+        $this->manager->forceFill(['is_active' => false])->save();
+        $this->director->forceFill(['is_active' => false])->save();
+
+        $this->actingAs($admin)->getJson('/api/v1/validations')->assertOk()
+            ->assertJsonPath('meta.blocked.count', 1)
+            ->assertJsonPath('meta.blocked.documents.0.id', $id)
+            ->assertJsonPath('meta.blocked.documents.0.depositor', 'Constant Keyman');
+        $alerts = array_column($this->actingAs($admin)->getJson('/api/v1/dashboard')->assertOk()->json('data.alerts'), 'message');
+        $this->assertContains('1 document(s) en attente que personne ne peut valider : désignez un valideur.', $alerts);
+
+        // Réservé aux administrateurs.
+        $this->actingAs($this->collaborator)->getJson('/api/v1/validations')->assertOk()->assertJsonPath('meta.blocked', null);
+
+        // Une nouvelle version le soumettrait de nouveau sans valideur : refusée.
+        $this->actingAs($admin)->post("/api/v1/documents/{$id}/versions", [
+            'file' => UploadedFile::fake()->createWithContent('tva.pdf', '%PDF-1.4
+% v2
+%%EOF
+'),
+            'note' => 'Montant corrigé',
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonPath('errors.status.0', DocumentValidationService::NO_APPROVER);
+        $this->assertSame(1, Document::query()->find($id)->versions_count);
+
+        // Un directeur est nommé : le document est de nouveau validable, l'alerte disparaît.
+        $this->director->forceFill(['is_active' => true])->save();
+        $this->actingAs($admin)->getJson('/api/v1/validations')->assertJsonPath('meta.blocked.count', 0);
         $this->act($this->director, $id, 'approve')->assertOk()->assertJsonPath('data.status', 'valide');
     }
 

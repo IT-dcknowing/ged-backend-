@@ -162,6 +162,8 @@ class DocumentValidationTest extends TestCase
     public function test_validators_are_limited_to_their_perimeter_and_never_validate_their_own_deposit(): void
     {
         $id = $this->deposit($this->collaborator);
+        // Un directeur existe : le dépôt du responsable a un autre valideur que lui.
+        $director = $this->makeUser(RoleName::Director);
         $own = $this->deposit($this->manager, body: 'depot du responsable');
 
         $otherManager = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->social->id]);
@@ -171,7 +173,7 @@ class DocumentValidationTest extends TestCase
 
         $this->act($this->manager, $own, 'approve')->assertForbidden();
         $this->actingAs($this->manager)->getJson("/api/v1/documents/{$own}")->assertJsonPath('data.can.validate', false);
-        $this->act($this->makeUser(RoleName::Director), $own, 'approve')->assertOk();
+        $this->act($director, $own, 'approve')->assertOk();
         $this->act($this->makeUser(RoleName::CompanyAdmin), $id, 'take')->assertOk();
     }
 
@@ -179,6 +181,7 @@ class DocumentValidationTest extends TestCase
     {
         DocumentType::query()->where('code', 'COM')->update(['requires_validation' => true]);
         $ged = $this->makeUser(RoleName::GedManager);
+        $director = $this->makeUser(RoleName::Director);
         $id = $this->actingAs($ged)->post('/api/v1/documents', [
             'space' => 'cabinet',
             'document_type_id' => DocumentType::query()->where('code', 'COM')->value('id'),
@@ -188,7 +191,7 @@ class DocumentValidationTest extends TestCase
         ], ['Accept' => 'application/json'])->assertCreated()->json('data.0.id');
 
         $this->act($this->manager, $id, 'approve')->assertForbidden();
-        $this->act($this->makeUser(RoleName::Director), $id, 'approve')->assertOk();
+        $this->act($director, $id, 'approve')->assertOk();
     }
 
     public function test_the_lists_follow_the_role(): void
