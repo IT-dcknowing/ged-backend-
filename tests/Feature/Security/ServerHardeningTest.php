@@ -10,6 +10,7 @@ use App\Services\Documents\Crypto\EnvKeyProvider;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
 use RuntimeException;
 use Spatie\Permission\Models\Permission;
@@ -44,6 +45,7 @@ class ServerHardeningTest extends TestCase
         });
         $this->app['env'] = 'production';
         config(['app.debug' => true]);
+        Exceptions::fake();
 
         $response = $this->withoutMiddleware(ValidateCsrfToken::class)->postJson('/api/v1/__test-crash')->assertStatus(500)
             ->assertJsonPath('code', 'SERVER_ERROR')
@@ -53,6 +55,8 @@ class ServerHardeningTest extends TestCase
         foreach (['Secret.php', '/home/', 'GED_DOCUMENT', 'RuntimeException', 'trace', 'file', 'line'] as $leak) {
             $this->assertStringNotContainsString($leak, $response->getContent());
         }
+        // Le détail technique reste dans les journaux internes (série 2, point 18).
+        Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'Secret.php'));
         // L'écriture faite avant la panne est annulée avec la requête.
         $this->assertSame('Avant la panne', $department->fresh()->name);
     }
