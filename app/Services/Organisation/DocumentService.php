@@ -368,9 +368,15 @@ class DocumentService
         }
     }
 
-    public function move(Document $document, Folder $destination, User $actor, ?string $reason = null): Document
+    public function move(Document $document, Folder $destination, User $actor, ?string $reason = null, bool $confirmShare = false): Document
     {
         $source = $document->folder;
+
+        // Le dossier d'origine doit aussi être accessible en écriture (un accès en consultation ne
+        // permet pas de sortir un document de son dossier).
+        if (! PerimeterService::canWrite($actor, $source)) {
+            throw ValidationException::withMessages(['document' => "Votre accès au dossier d'origine est en consultation seule : le document ne peut pas en être déplacé."]);
+        }
 
         if ($destination->space !== $source->space || $destination->client_id !== $source->client_id) {
             throw ValidationException::withMessages(['destination_id' => 'Le document reste dans le même dossier client ou dans l\'Espace Cabinet.']);
@@ -385,6 +391,10 @@ class DocumentService
         }
 
         $this->ensureWritable($destination, $actor);
+        // Partage involontaire (07/12/2026) : vers « Partagés avec tous » ou une rubrique ouverte,
+        // depuis un dossier confidentiel, seulement après confirmation.
+        PerimeterService::ensureSharingConfirmed($source, $destination, $confirmShare);
+        $shared = PerimeterService::widensAudience($source, $destination);
 
         // Règle X4 : un nom déjà présent dans le dossier de destination prend le suffixe « -2 ».
         $previousName = $document->stored_name;
@@ -397,6 +407,7 @@ class DocumentService
             'to' => $destination->auditReference(),
             'renamed_from' => $name !== $previousName ? $previousName : null,
             'reason' => filled($reason) ? mb_substr((string) $reason, 0, 300) : null,
+            'shared_with_all' => $shared ? true : null,
         ], fn ($value) => $value !== null), actor: $actor);
 
         return $document->fresh();
@@ -468,6 +479,10 @@ class DocumentService
     {
         if ($document->folder->is_read_only) {
             throw ValidationException::withMessages(['document' => 'Le document est dans un exercice clôturé : il ne peut pas être supprimé.']);
+        }
+
+        if (! PerimeterService::canWrite($actor, $document->folder)) {
+            throw ValidationException::withMessages(['document' => 'Votre accès à ce dossier est en consultation seule : le document ne peut pas être supprimé.']);
         }
 
         $document->forceFill(['deleted_at' => now(), 'deleted_by' => $actor->id])->save();

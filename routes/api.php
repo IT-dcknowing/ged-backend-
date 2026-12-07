@@ -117,6 +117,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
             Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
             Route::patch('/document-categories/{category}', [SettingsController::class, 'renameCategory'])->name('document-categories.rename');
+            Route::patch('/settings/rubrics/{folder}', [SettingsController::class, 'updateRubricAccess'])->name('settings.rubrics.update');
 
             /*
             | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :

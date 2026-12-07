@@ -38,9 +38,10 @@ class BulkDocumentController extends Controller
         $data = $request->validate($this->idsRules() + [
             'destination_id' => ['required', 'integer'],
             'reason' => ['nullable', 'string', 'max:300'],
+            'confirm_share' => ['sometimes', 'boolean'],
         ], $this->messages());
         $destination = Folder::query()->findOrFail($data['destination_id']);
-        $result = $this->bulk->move($data['ids'], $destination, $request->user(), $data['reason'] ?? null);
+        $result = $this->bulk->move($data['ids'], $destination, $request->user(), $data['reason'] ?? null, (bool) ($data['confirm_share'] ?? false));
 
         return $this->result($result, 'déplacé(s)');
     }

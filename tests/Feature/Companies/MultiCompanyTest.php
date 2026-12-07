@@ -62,8 +62,8 @@ class MultiCompanyTest extends TestCase
     {
         $this->assertSame('DC-KNOWING', $this->dck->name);
         $this->assertTrue($this->dck->is_active);
-        $this->assertSame(8, Folder::withoutGlobalScopes()->where('company_id', $this->other->id)->whereNull('parent_id')->count());
-        $this->assertSame(8, Folder::withoutGlobalScopes()->where('company_id', $this->dck->id)->whereNull('parent_id')->count());
+        $this->assertSame(9, Folder::withoutGlobalScopes()->where('company_id', $this->other->id)->whereNull('parent_id')->count());
+        $this->assertSame(9, Folder::withoutGlobalScopes()->where('company_id', $this->dck->id)->whereNull('parent_id')->count());
     }
 
     public function test_the_current_user_profile_exposes_the_company(): void
@@ -256,9 +256,10 @@ class MultiCompanyTest extends TestCase
             ->assertJsonPath('data.users_count', 0);
 
         $companyId = $response->json('data.id');
-        $this->assertSame(8, Folder::withoutGlobalScopes()->where('company_id', $companyId)->whereNull('parent_id')->count());
-        // 39 types du cabinet, plus les types de l'entreprise rangés dans les rubriques du cabinet (04/12/2026).
-        $this->assertSame(54, DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->count());
+        $this->assertSame(9, Folder::withoutGlobalScopes()->where('company_id', $companyId)->whereNull('parent_id')->count());
+        // 39 types du cabinet, plus les types de l'entreprise rangés dans les rubriques du cabinet (04/12/2026)
+        // et le type « Document partagé avec tous » (07/12/2026).
+        $this->assertSame(55, DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->count());
         $this->assertTrue(DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->where('code', 'DEVIS')->exists());
         // Départements par défaut d'un cabinet (02/12/2026).
         $this->assertSame(['AUDIT', 'COMPTA', 'FISCAL', 'JURIDIQUE', 'SOCIAL'], Department::withoutGlobalScopes()->where('company_id', $companyId)->orderBy('code')->pluck('code')->all());

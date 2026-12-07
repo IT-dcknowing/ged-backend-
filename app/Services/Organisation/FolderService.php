@@ -103,6 +103,7 @@ class FolderService
                 'model_key' => null,
                 'client_visible' => false,
                 'permission' => $services->permission,
+                'access_level' => $services->access_level,
                 'position' => (int) $department->id,
                 'is_system' => true,
             ]);
@@ -233,6 +234,7 @@ class FolderService
             'department_id' => $parent->department_id,
             'client_visible' => $parent->client_visible,
             'permission' => $parent->permission,
+            'access_level' => $parent->access_level,
             'position' => 1000,
             'is_system' => false,
             'created_by' => $actor->id,
@@ -250,10 +252,14 @@ class FolderService
      * Nouvelle rubrique de premier niveau dans l'Espace Cabinet (décisions D1 à D3 du 01/12/2026) :
      * visible par toute la compagnie, numérotée après les rubriques existantes ; elle reçoit des
      * documents et des sous-dossiers, et se renomme, se déplace ou se supprime (vide) comme tout
-     * dossier ajouté.
+     * dossier ajouté. Depuis le 07/12/2026, une rubrique peut être créée « restreinte » par un compte
+     * qui voit toute l'organisation (sinon son auteur ne la verrait plus).
      */
-    public function createCabinetRubric(int $companyId, string $name, User $actor): Folder
+    public function createCabinetRubric(int $companyId, string $name, User $actor, ?string $accessLevel = null): Folder
     {
+        $accessLevel = $accessLevel === DocumentTree::ACCESS_RESTRICTED && $actor->hasCompanyWideScope()
+            ? DocumentTree::ACCESS_RESTRICTED
+            : DocumentTree::ACCESS_ALL;
         $name = $this->cleanName($name);
         $roots = $this->folders($companyId)->where('space', 'cabinet')->whereNull('parent_id')->get(['name', 'code', 'position']);
 
@@ -274,8 +280,9 @@ class FolderService
             'kind' => FolderKind::Free,
             'model_key' => null,
             'client_visible' => false,
-            // Décision D3 : visible par toute la compagnie (aucune permission d'espace).
+            // Décision D3 : aucune permission d'espace ; niveau d'accès choisi (07/12/2026).
             'permission' => null,
+            'access_level' => $accessLevel,
             'position' => ((int) $roots->max('position')) + 1,
             'is_system' => false,
             'created_by' => $actor->id,
@@ -288,6 +295,41 @@ class FolderService
         ], actor: $actor);
 
         return $folder;
+    }
+
+    /**
+     * Confidentialité d'une rubrique de l'espace interne (07/12/2026, série 2, point 5) : « tous » (tous
+     * les membres) ou « restreint » (Direction, Administrateur, Responsable GED et comptes habilités).
+     * Appliquée à toute la rubrique. « Services » et « Partagés avec tous » restent ouvertes : la
+     * première est déjà découpée par service, la seconde est faite pour être partagée.
+     */
+    public function setAccessLevel(Folder $rubric, string $level, User $actor): Folder
+    {
+        if ($rubric->space !== 'cabinet' || $rubric->parent_id !== null) {
+            throw ValidationException::withMessages(['access_level' => "Le niveau d'accès se règle sur une rubrique de l'espace interne."]);
+        }
+
+        if (! in_array($level, [DocumentTree::ACCESS_ALL, DocumentTree::ACCESS_RESTRICTED], true)) {
+            throw ValidationException::withMessages(['access_level' => "Niveau d'accès inconnu."]);
+        }
+
+        if (in_array($rubric->model_key, ['cab/'.DocumentTree::SERVICES, 'cab/'.DocumentTree::SHARED], true)) {
+            throw ValidationException::withMessages(['access_level' => 'Cette rubrique reste ouverte à tous les membres.']);
+        }
+
+        $before = $rubric->access_level;
+
+        if ($before !== $level) {
+            $this->folders((int) $rubric->company_id)->where('space', 'cabinet')->withinPath($rubric->path)->update(['access_level' => $level]);
+
+            $this->audit->log(AuditEvent::FolderAccessChanged, true, details: [
+                'folder' => $rubric->auditReference(),
+                'before' => $before,
+                'after' => $level,
+            ], actor: $actor);
+        }
+
+        return $rubric->fresh();
     }
 
     /**
@@ -330,7 +372,7 @@ class FolderService
     /**
      * Déplace un dossier ajouté, avec ses sous-dossiers et ses documents.
      */
-    public function move(Folder $folder, Folder $destination, User $actor): Folder
+    public function move(Folder $folder, Folder $destination, User $actor, bool $confirmShare = false): Folder
     {
         if ($folder->kind !== FolderKind::Free) {
             throw ValidationException::withMessages(['folder' => 'Seul un dossier ajouté se déplace.']);
@@ -357,6 +399,9 @@ class FolderService
         }
 
         $this->ensureUniqueName($destination, $folder->name);
+        // Partage involontaire (07/12/2026) : un dossier confidentiel ne devient visible par tous
+        // qu'après confirmation.
+        PerimeterService::ensureSharingConfirmed($folder, $destination, $confirmShare);
         $from = $folder->parent?->auditReference();
 
         DB::transaction(function () use ($folder, $destination) {
@@ -451,6 +496,8 @@ class FolderService
 
         // La restriction d'un parent s'applique à tout son contenu.
         $permission = $node['permission'] ?? $parent?->permission;
+        // Confidentialité (07/12/2026) : niveau de la rubrique, hérité par son contenu.
+        $accessLevel = $space !== 'cabinet' ? null : ($parent?->access_level ?? DocumentTree::defaultAccessLevel($node['key']));
         $path = $parent ? $parent->path.'/'.$node['name'] : self::CABINET_ROOT.'/'.$node['name'];
 
         $folder = $existing ?? $this->store([
@@ -467,6 +514,7 @@ class FolderService
             'model_key' => $key,
             'client_visible' => (bool) $node['client_visible'] && ($parent === null || $parent->client_visible),
             'permission' => $permission,
+            'access_level' => $accessLevel,
             'position' => $position,
             'is_system' => true,
         ]);
@@ -553,6 +601,9 @@ class FolderService
             $attributes['client_visible'] = $newParent->client_visible;
             $attributes['permission'] = $newParent->permission;
             $attributes['is_restricted'] = $newParent->permission !== null;
+            // Confidentialité et service suivent le nouvel emplacement (07/12/2026).
+            $attributes['access_level'] = $newParent->access_level;
+            $attributes['department_id'] = $newParent->department_id;
         }
 
         $folder->forceFill($attributes)->save();

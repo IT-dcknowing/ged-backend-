@@ -155,7 +155,7 @@ class AccessGrantManagementTest extends TestCase
     public function test_grants_are_validated_journaled_and_reserved_to_the_permission(): void
     {
         $this->grant($this->intern, 'client', 999999)->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
-        $this->grant($this->intern, 'folder', Folder::query()->where('space', 'cabinet')->value('id'))->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
+        $this->grant($this->intern, 'folder', 999999)->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
         $this->grant($this->makeUser(RoleName::Director), 'client', $this->kanga->id)->assertUnprocessable()->assertJsonValidationErrors(['user_id']);
         $this->grant($this->intern, 'client', $this->kanga->id, 'consultation', now()->subDay()->toDateString())->assertUnprocessable()->assertJsonValidationErrors(['ends_on']);
 

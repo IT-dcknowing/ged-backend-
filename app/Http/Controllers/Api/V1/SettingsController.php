@@ -9,9 +9,11 @@ use App\Http\Resources\DocumentTypeResource;
 use App\Models\Department;
 use App\Models\DocumentCategory;
 use App\Models\DocumentType;
+use App\Models\Folder;
 use App\Models\User;
 use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentStorageService;
+use App\Services\Organisation\FolderService;
 use App\Services\Organisation\StorageQuotaService;
 use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
@@ -61,6 +63,16 @@ class SettingsController extends Controller
             ],
             // Quota de stockage (décision B4) : espace utilisé en clair, quota fixé par la plateforme.
             'storage' => $this->quota->summary((int) $user->company_id),
+            // Confidentialité des rubriques de l'espace interne (07/12/2026, série 2, point 5).
+            'rubrics' => Folder::query()->where('space', 'cabinet')->whereNull('parent_id')->orderBy('position')->orderBy('code')->get()
+                ->map(fn (Folder $f) => [
+                    'id' => $f->id,
+                    'code' => $f->code,
+                    'name' => $f->name,
+                    'access_level' => $f->access_level,
+                    'permission' => $f->permission !== null,
+                    'locked' => in_array($f->model_key, ['cab/'.DocumentTree::SERVICES, 'cab/'.DocumentTree::SHARED], true),
+                ])->values(),
             'departments' => Department::query()->where('is_active', true)->with('manager:id,name')->withCount('clients')->orderBy('name')->get()
                 ->map(fn (Department $d) => ['id' => $d->id, 'code' => $d->code, 'name' => $d->name, 'manager' => $d->manager?->name, 'clients' => (int) $d->clients_count]),
         ]);
@@ -104,6 +116,27 @@ class SettingsController extends Controller
         return response()->json([
             'data' => ['id' => $category->id, 'code' => $category->code, 'name' => $category->name, 'types' => $category->types()->count()],
             'message' => 'Catégorie renommée.',
+        ]);
+    }
+
+    /**
+     * Niveau d'accès d'une rubrique de l'espace interne : Administrateur et Responsable GED.
+     */
+    public function updateRubricAccess(Request $request, Folder $folder): JsonResponse
+    {
+        $user = $request->user();
+        $this->ensureAccess($user);
+
+        if (! $user->checkPermissionTo(PermissionName::SettingsDocumentary->value)) {
+            throw new AccessDeniedHttpException("La confidentialité des rubriques est réservée au Responsable GED et à l'Administrateur de compagnie.");
+        }
+
+        $data = $request->validate(['access_level' => ['required', 'in:tous,restreint']], ['access_level.in' => "Niveau d'accès inconnu."]);
+        $folder = app(FolderService::class)->setAccessLevel($folder, $data['access_level'], $user);
+
+        return response()->json([
+            'data' => ['id' => $folder->id, 'name' => $folder->name, 'access_level' => $folder->access_level],
+            'message' => $folder->access_level === DocumentTree::ACCESS_ALL ? 'Rubrique ouverte à tous les membres.' : 'Rubrique restreinte.',
         ]);
     }
 

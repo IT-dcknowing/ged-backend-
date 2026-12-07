@@ -48,6 +48,7 @@ enum AuditEvent: string
     case FolderRenamed = 'admin.folder.renamed';
     case FolderMoved = 'admin.folder.moved';
     case FolderDeleted = 'admin.folder.deleted';
+    case FolderAccessChanged = 'admin.folder.access_changed';
     case DocumentDeposited = 'document.deposited';
     case DocumentVersionAdded = 'document.version_added';
     case DocumentVersionRestored = 'document.version_restored';
@@ -129,6 +130,7 @@ enum AuditEvent: string
             self::FolderRenamed => 'Renommage de dossier',
             self::FolderMoved => 'Déplacement de dossier',
             self::FolderDeleted => 'Suppression de dossier',
+            self::FolderAccessChanged => "Confidentialité d'une rubrique",
             self::DocumentDeposited => 'Dépôt de document',
             self::DocumentVersionAdded => 'Nouvelle version de document',
             self::DocumentVersionRestored => 'Restauration d\'une ancienne version',

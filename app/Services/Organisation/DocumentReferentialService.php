@@ -136,6 +136,10 @@ class DocumentReferentialService
         'AUTRE' => ['Autre', 'cabinet', [
             ['DIVERS', 'Autre document', 'cab/adm', false, false],
         ]],
+        // 07/12/2026 (série 2, point 9) : documents visibles par tous les membres de l'organisation.
+        'PARTAGE' => ['Documents partagés avec tous', 'cabinet', [
+            ['PARTAGE', 'Document partagé avec tous', 'cab/shr', false, false],
+        ]],
     ];
 
     /**

@@ -108,11 +108,33 @@ final class DocumentTree
             self::node('doc', '06', 'Documentation', false),
             self::node('com', '07', 'Commercial', false),
             self::node('arc', '08', 'Archives clients', false, PermissionName::SpaceArchives),
+            self::node(self::SHARED, '09', self::SHARED_NAME, false),
         ];
     }
 
     /** Clé de la rubrique qui regroupe un dossier par service (entreprise). */
     public const SERVICES = 'srv';
+
+    /** Rubrique « Partagés avec tous » (07/12/2026, série 2, point 9). */
+    public const SHARED = 'shr';
+
+    public const SHARED_NAME = 'Partagés avec tous';
+
+    /** Niveaux d'accès d'une rubrique interne (07/12/2026). */
+    public const ACCESS_ALL = 'tous';
+
+    public const ACCESS_RESTRICTED = 'restreint';
+
+    /**
+     * Rubriques du modèle ouvertes à tous les membres ; les autres sont restreintes à la Direction,
+     * à l'Administrateur, au Responsable GED et aux comptes habilités (modifiable par rubrique).
+     */
+    public const OPEN_RUBRICS = ['mod', 'doc', self::SHARED, self::SERVICES];
+
+    public static function defaultAccessLevel(string $rubricKey): string
+    {
+        return in_array($rubricKey, self::OPEN_RUBRICS, true) ? self::ACCESS_ALL : self::ACCESS_RESTRICTED;
+    }
 
     /**
      * Rubriques de l'Espace Entreprise (organisation de type « entreprise », 02/12/2026). La rubrique
@@ -133,6 +155,7 @@ final class DocumentTree
             self::node('qua', '08', 'Qualité et conformité', false),
             self::node('mod', '09', 'Modèles', false),
             self::node(self::SERVICES, '10', 'Services', false),
+            self::node(self::SHARED, '11', self::SHARED_NAME, false),
         ];
     }
 

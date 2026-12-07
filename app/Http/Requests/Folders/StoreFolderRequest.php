@@ -33,6 +33,8 @@ class StoreFolderRequest extends FormRequest
             // Sans parent : rubrique de premier niveau de l'Espace Cabinet (space=cabinet, décision D1).
             'parent_id' => ['required_unless:space,cabinet', 'nullable', 'integer', 'exists:folders,id'],
             'space' => ['nullable', 'in:cabinet'],
+            // Rubrique de premier niveau (07/12/2026) : ouverte à tous ou restreinte.
+            'access_level' => ['nullable', 'in:tous,restreint'],
             'name' => ['required', 'string', 'min:1', 'max:120', 'not_regex:/[\/\\\\]/', 'not_regex:/[\x00-\x1F\x7F]/'],
         ];
     }

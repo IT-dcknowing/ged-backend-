@@ -241,6 +241,8 @@ class ExplorerController extends Controller
             'model_key' => $folder->model_key,
             'level' => $folder->level,
             'restricted' => $folder->permission !== null,
+            // Confidentialité (07/12/2026) : « tous » ou « restreint » pour l'espace interne.
+            'access_level' => $folder->access_level,
             'read_only' => $folder->is_read_only,
             'custom' => $free,
             'documents_count' => (int) $folder->documents_count,

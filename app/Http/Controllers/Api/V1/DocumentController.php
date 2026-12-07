@@ -355,10 +355,14 @@ class DocumentController extends Controller
     public function move(Request $request, Document $document): DocumentResource
     {
         Gate::authorize('move', $document);
-        $data = $request->validate(['destination_id' => ['required', 'integer'], 'reason' => $this->reasonRules($document)], $this->reasonMessages());
+        $data = $request->validate([
+            'destination_id' => ['required', 'integer'],
+            'reason' => $this->reasonRules($document),
+            'confirm_share' => ['sometimes', 'boolean'],
+        ], $this->reasonMessages());
         $destination = Folder::query()->findOrFail($data['destination_id']);
 
-        $document = $this->documents->move($document, $destination, $request->user(), $data['reason'] ?? null);
+        $document = $this->documents->move($document, $destination, $request->user(), $data['reason'] ?? null, (bool) ($data['confirm_share'] ?? false));
 
         return new DocumentResource($document->load(['client', 'type', 'depositor', 'currentVersion']));
     }

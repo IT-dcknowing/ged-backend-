@@ -78,7 +78,7 @@ class EnterpriseOrganizationTest extends TestCase
         $this->assertSame(['ACH', 'COM', 'DG', 'FIN', 'JUR', 'RH'], Department::withoutGlobalScopes()->where('company_id', $this->acme->id)->orderBy('code')->pluck('code')->all());
 
         $roots = Folder::withoutGlobalScopes()->where('company_id', $this->acme->id)->whereNull('parent_id')->orderBy('position')->pluck('name')->all();
-        $this->assertSame(['Direction générale', 'Administratif', 'Finances et comptabilité', 'Juridique', 'Commercial', 'Ressources humaines', 'Contrats', 'Qualité et conformité', 'Modèles', 'Services'], $roots);
+        $this->assertSame(['Direction générale', 'Administratif', 'Finances et comptabilité', 'Juridique', 'Commercial', 'Ressources humaines', 'Contrats', 'Qualité et conformité', 'Modèles', 'Services', 'Partagés avec tous'], $roots);
         $this->assertSame(0, Folder::withoutGlobalScopes()->where('company_id', $this->acme->id)->where('space', 'client')->count());
         $this->assertSame('CABINET/Services/Finances', $this->serviceFolder('FIN')->path);
 
@@ -146,7 +146,12 @@ class EnterpriseOrganizationTest extends TestCase
         $this->assertNotContains('Ressources humaines', array_slice($names($finance), 10));
         $this->assertNotContains('Achats', $names($finance));
         $this->assertContains('Achats', $names($admin));
-        $this->assertContains('Contrats', $names($finance));
+        // Confidentialité (07/12/2026) : rubriques sensibles réservées à la Direction et aux habilités.
+        $this->assertNotContains('Contrats', $names($finance));
+        $this->assertNotContains('Administratif', $names($finance));
+        $this->assertContains('Modèles', $names($finance));
+        $this->assertContains('Partagés avec tous', $names($finance));
+        $this->assertContains('Contrats', $names($admin));
 
         // Dossier d'un autre service : contenu refusé.
         $this->actingAs($finance)->getJson('/api/v1/explorer/documents?folder_id='.$this->serviceFolder('ACH')->id)->assertForbidden();

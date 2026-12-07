@@ -91,8 +91,8 @@ class AccessGrantService
         $exists = match ($type) {
             AccessGrant::TYPE_CLIENT => Client::query()->whereKey($id)->exists(),
             AccessGrant::TYPE_DEPARTMENT => Department::query()->whereKey($id)->exists(),
-            // Dossiers de clients seulement : l'Espace Cabinet suit ses propres règles (X7).
-            AccessGrant::TYPE_FOLDER => Folder::query()->whereKey($id)->where('space', 'client')->exists(),
+            // Dossier d'un client, ou dossier de l'espace interne (rubrique restreinte, 07/12/2026).
+            AccessGrant::TYPE_FOLDER => Folder::query()->whereKey($id)->exists(),
             default => false,
         };
 

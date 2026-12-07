@@ -32,6 +32,7 @@ class FolderResource extends JsonResource
             'kind' => $this->kind->value,
             'kind_label' => $this->kind->label(),
             'is_restricted' => $this->is_restricted,
+            'access_level' => $this->access_level,
             'is_read_only' => $this->is_read_only,
             'is_system' => $this->is_system,
             'client' => $this->whenLoaded('client', fn () => $this->client ? [

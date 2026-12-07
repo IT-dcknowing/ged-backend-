@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
+use App\Services\Documents\Processing\ScanResult;
 use App\Services\Security\AuditLogger;
 use App\Support\ChunkStream;
 use Illuminate\Support\Collection;
@@ -58,12 +59,18 @@ class BulkDocumentService
      * @param  list<int>  $ids
      * @return array{done: list<array{id: int, name: string}>, skipped: list<array{id: int, name: string|null, reason: string}>}
      */
-    public function move(array $ids, Folder $destination, User $actor, ?string $reason): array
+    public function move(array $ids, Folder $destination, User $actor, ?string $reason, bool $confirmShare = false): array
     {
-        return $this->run('move', $ids, $actor, function (Document $document) use ($actor, $destination, $reason) {
+        // Partage involontaire (07/12/2026) : confirmation demandée AVANT de déplacer quoi que ce soit.
+        if (! $confirmShare) {
+            Document::query()->visibleTo($actor)->whereIn('id', $ids)->with('folder')->get()
+                ->each(fn (Document $document) => PerimeterService::ensureSharingConfirmed($document->folder, $destination, false));
+        }
+
+        return $this->run('move', $ids, $actor, function (Document $document) use ($actor, $destination, $reason, $confirmShare) {
             $this->authorize($actor, 'move', $document, 'Droit de déplacement insuffisant, ou document validé réservé au Responsable GED.');
             $this->requireReason($document, $reason);
-            $this->documents->move($document, $destination, $actor, $reason);
+            $this->documents->move($document, $destination, $actor, $reason, $confirmShare);
         }, ['to' => $destination->auditReference()]);
     }
 
@@ -100,7 +107,7 @@ class BulkDocumentService
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Droit de téléchargement insuffisant.'];
             } elseif ($version === null || ! $this->storage->exists($version->storage_path)) {
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier introuvable.'];
-            } elseif ($version->scan_status === \App\Services\Documents\Processing\ScanResult::INFECTED) {
+            } elseif ($version->scan_status === ScanResult::INFECTED) {
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier bloqué : un virus a été détecté.'];
             } else {
                 $included->push($document);

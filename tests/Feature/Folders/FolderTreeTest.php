@@ -40,19 +40,21 @@ class FolderTreeTest extends TestCase
 
     /* ------------------------------------------------------------ modèle */
 
-    public function test_the_cabinet_space_has_its_eight_rubrics_with_three_restricted(): void
+    public function test_the_cabinet_space_has_its_nine_rubrics_with_three_permissions_and_confidentiality(): void
     {
         $roots = Folder::query()->where('space', 'cabinet')->whereNull('parent_id')->orderBy('position')->get();
 
         $this->assertSame(
-            ['Direction', 'Ressources humaines', 'Finance cabinet', 'Qualité et conformité', 'Modèles', 'Documentation', 'Commercial', 'Archives clients'],
+            ['Direction', 'Ressources humaines', 'Finance cabinet', 'Qualité et conformité', 'Modèles', 'Documentation', 'Commercial', 'Archives clients', 'Partagés avec tous'],
             $roots->pluck('name')->all(),
         );
-        $this->assertSame(['01', '02', '03', '04', '05', '06', '07', '08'], $roots->pluck('code')->all());
+        $this->assertSame(['01', '02', '03', '04', '05', '06', '07', '08', '09'], $roots->pluck('code')->all());
         $this->assertSame(
             ['espaces.direction', 'espaces.rh', 'espaces.archives'],
             $roots->whereNotNull('permission')->pluck('permission')->values()->all(),
         );
+        // Confidentialité (07/12/2026) : seules Modèles, Documentation et Partagés avec tous sont ouvertes à tous.
+        $this->assertSame(['Modèles', 'Documentation', 'Partagés avec tous'], $roots->where('access_level', 'tous')->pluck('name')->values()->all());
     }
 
     public function test_creating_a_client_generates_its_folder_from_the_model(): void

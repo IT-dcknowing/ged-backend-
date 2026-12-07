@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Arborescence documentaire (lot 2.2).
@@ -78,10 +79,10 @@ class FolderController extends Controller
             $user = $request->user();
 
             if ($user->isPlatformAccount() || ! Folder::query()->visibleTo($user)->where('space', 'cabinet')->exists()) {
-                throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException('Vous n\'avez pas accès à l\'Espace Cabinet.');
+                throw new AccessDeniedHttpException('Vous n\'avez pas accès à l\'Espace Cabinet.');
             }
 
-            $folder = $this->folders->createCabinetRubric((int) $user->company_id, (string) $request->input('name'), $user);
+            $folder = $this->folders->createCabinetRubric((int) $user->company_id, (string) $request->input('name'), $user, $request->input('access_level'));
 
             return (new FolderResource($folder))
                 ->additional(['message' => 'Rubrique créée.'])
@@ -124,11 +125,11 @@ class FolderController extends Controller
     public function move(Request $request, Folder $folder): FolderResource
     {
         Gate::authorize('manage', $folder);
-        $data = $request->validate(['destination_id' => ['required', 'integer']]);
+        $data = $request->validate(['destination_id' => ['required', 'integer'], 'confirm_share' => ['sometimes', 'boolean']]);
         $destination = Folder::query()->findOrFail($data['destination_id']);
         Gate::authorize('view', $destination);
 
-        return (new FolderResource($this->folders->move($folder, $destination, $request->user())))
+        return (new FolderResource($this->folders->move($folder, $destination, $request->user(), (bool) ($data['confirm_share'] ?? false))))
             ->additional(['message' => 'Dossier déplacé.']);
     }
 

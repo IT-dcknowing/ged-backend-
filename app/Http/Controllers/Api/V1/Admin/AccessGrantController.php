@@ -47,6 +47,10 @@ class AccessGrantController extends Controller
             'folders' => $clientId > 0
                 ? Folder::query()->where('client_id', $clientId)->where('space', 'client')->orderBy('path')->get(['id', 'path', 'level'])
                 : [],
+            // Rubriques restreintes de l'espace interne et leurs sous-dossiers (07/12/2026) : un accès
+            // nominatif les ouvre à un compte qui ne voit pas toute l'organisation.
+            'internal_folders' => Folder::query()->where('space', 'cabinet')->where('access_level', 'restreint')
+                ->orderBy('path')->get(['id', 'path', 'level']),
         ]);
     }
 

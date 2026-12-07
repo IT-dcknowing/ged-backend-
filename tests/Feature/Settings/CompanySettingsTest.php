@@ -73,7 +73,7 @@ class CompanySettingsTest extends TestCase
         $this->assertFalse($formats['rar']['allowed']);
         $this->assertTrue($formats['html']['active']);
         $this->assertContains('EXE', $data['deposit']['forbidden']);
-        $this->assertCount(54, $data['types']);
+        $this->assertCount(55, $data['types']);
         $this->assertNotEmpty($data['types'][0]['category']['name']);
         $this->assertNotEmpty($data['categories']);
         $this->assertContains('perm/jur', array_column($data['targets'], 'key'));

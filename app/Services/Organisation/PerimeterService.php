@@ -5,7 +5,9 @@ namespace App\Services\Organisation;
 use App\Models\AccessGrant;
 use App\Models\Folder;
 use App\Models\User;
+use App\Support\DocumentTree;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -21,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  *   la navigation, sans leurs documents).
  * - Mode « consultation » ou « consultation et dépôt » ; les actions restent celles du rôle.
  * - Un accès dont la date de fin est dépassée ne compte plus.
+ * - Espace interne (07/12/2026) : un accès « dossier » peut ouvrir une rubrique restreinte (ou un de
+ *   ses sous-dossiers) à un compte qui ne voit pas toute l'organisation.
  */
 class PerimeterService
 {
@@ -72,7 +76,7 @@ class PerimeterService
             ->where('grantable_type', AccessGrant::TYPE_FOLDER)->pluck('grantable_id');
 
         return $ids->isEmpty() ? collect() : Folder::query()->withoutGlobalScopes()
-            ->whereIn('id', $ids)->where('space', 'client')->get(['id', 'path', 'client_id']);
+            ->whereIn('id', $ids)->where('company_id', $user->company_id)->get(['id', 'path', 'client_id', 'space']);
     }
 
     /**
@@ -85,7 +89,14 @@ class PerimeterService
     {
         foreach ($folders as $granted) {
             $query->orWhere(function (Builder $q) use ($granted, $withAncestors) {
-                $q->where('folders.client_id', $granted->client_id)->where(function (Builder $paths) use ($granted, $withAncestors) {
+                // Dossier d'un client ou rubrique de l'espace interne (sans client).
+                $q->where('folders.space', $granted->space)
+                    ->when(
+                        $granted->client_id === null,
+                        fn (Builder $c) => $c->whereNull('folders.client_id'),
+                        fn (Builder $c) => $c->where('folders.client_id', $granted->client_id),
+                    );
+                $q->where(function (Builder $paths) use ($granted, $withAncestors) {
                     $paths->withinPath($granted->path);
 
                     if ($withAncestors) {
@@ -112,12 +123,20 @@ class PerimeterService
             return false;
         }
 
-        if ($folder->space === 'cabinet') {
-            return $user->roleScope() !== 'nominatif';
-        }
-
         if ($user->hasCompanyWideScope()) {
             return true;
+        }
+
+        // Espace interne (07/12/2026) : rubrique ouverte à tous, ou dossier de son service, selon le
+        // rôle ; une rubrique restreinte, seulement par un accès « consultation et dépôt ».
+        if ($folder->space === 'cabinet') {
+            $habilitated = $folder->access_level === DocumentTree::ACCESS_ALL
+                || ($folder->permission !== null && $user->checkPermissionTo($folder->permission));
+            $open = $habilitated
+                && ($folder->department_id === null || (int) $folder->department_id === (int) $user->department_id);
+
+            return ($open && $user->roleScope() !== 'nominatif')
+                || self::withinGrantedFolders($user, $folder, AccessGrant::MODE_DEPOSIT);
         }
 
         if ($user->hasDepartmentScope() && $user->department_id !== null
@@ -129,9 +148,50 @@ class PerimeterService
             return true;
         }
 
-        return self::grantedFolders($user, AccessGrant::MODE_DEPOSIT)->contains(
-            fn (Folder $g) => (int) $g->client_id === (int) $folder->client_id
+        return self::withinGrantedFolders($user, $folder, AccessGrant::MODE_DEPOSIT);
+    }
+
+    private static function withinGrantedFolders(User $user, Folder $folder, ?string $mode): bool
+    {
+        return self::grantedFolders($user, $mode)->contains(
+            fn (Folder $g) => $g->space === $folder->space
+                && (int) $g->client_id === (int) $folder->client_id
                 && ($folder->path === $g->path || str_starts_with((string) $folder->path, $g->path.'/')),
         );
+    }
+
+    /**
+     * Partage involontaire (07/12/2026, série 2, point 9) : vrai quand un document ou un dossier passe
+     * d'un emplacement confidentiel (rubrique restreinte, dossier d'un service, rubrique protégée par
+     * une permission) vers un emplacement ouvert à tous les membres. Le déplacement demande alors une
+     * confirmation explicite.
+     */
+    public static function widensAudience(Folder $from, Folder $to): bool
+    {
+        return self::isOpenToAll($to) && ! self::isOpenToAll($from);
+    }
+
+    /**
+     * Refuse le déplacement vers un emplacement ouvert à tous tant qu'il n'est pas confirmé
+     * (code SHARE_CONFIRMATION_REQUIRED : l'interface demande la confirmation puis renvoie la demande).
+     */
+    public static function ensureSharingConfirmed(Folder $from, Folder $to, bool $confirmed): void
+    {
+        if ($confirmed || ! self::widensAudience($from, $to)) {
+            return;
+        }
+
+        throw new HttpResponseException(response()->json([
+            'message' => "« {$to->name} » est visible par tous les membres de l'organisation, alors que l'élément vient d'un dossier confidentiel. Confirmez le partage pour continuer.",
+            'code' => 'SHARE_CONFIRMATION_REQUIRED',
+        ], 409));
+    }
+
+    public static function isOpenToAll(Folder $folder): bool
+    {
+        return $folder->space === 'cabinet'
+            && $folder->access_level === DocumentTree::ACCESS_ALL
+            && $folder->department_id === null
+            && $folder->permission === null;
     }
 }

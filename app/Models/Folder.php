@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\FolderKind;
 use App\Models\Concerns\BelongsToCompany;
 use App\Services\Organisation\PerimeterService;
+use App\Support\DocumentTree;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'parent_id', 'client_id', 'department_id', 'company_id', 'space', 'name', 'code', 'path', 'depth', 'level', 'kind',
-    'model_key', 'client_visible', 'permission', 'position',
+    'model_key', 'client_visible', 'permission', 'access_level', 'position',
     'is_restricted', 'is_read_only', 'is_system', 'created_by',
 ])]
 class Folder extends Model
@@ -142,13 +143,21 @@ class Folder extends Model
         $granted = $user->getAllPermissions()->pluck('name')->all();
         $folders = PerimeterService::grantedFolders($user);
 
-        $query->where(function (Builder $query) use ($user, $folders, $navigation) {
+        $query->where(function (Builder $query) use ($user, $folders, $navigation, $granted) {
             // Espace interne. Entreprise (02/12/2026) : le dossier d'un service n'est visible que par
             // ce service et par les comptes qui voient toute l'organisation (accès nominatifs à part).
             $query->where(fn (Builder $internal) => $internal->where('folders.space', 'cabinet')
                 ->where(fn (Builder $service) => $service->whereNull('folders.department_id')
                     ->when($user->hasCompanyWideScope(), fn (Builder $all) => $all->orWhereNotNull('folders.department_id'))
-                    ->when($user->department_id !== null, fn (Builder $own) => $own->orWhere('folders.department_id', $user->department_id))))
+                    ->when($user->department_id !== null, fn (Builder $own) => $own->orWhere('folders.department_id', $user->department_id)))
+                // Confidentialité (07/12/2026, série 2, point 5) : une rubrique « restreinte » n'est
+                // visible que par les comptes qui voient toute l'organisation (Administrateur, Direction,
+                // Responsable GED) et par les comptes habilités nommément : permission d'espace accordée
+                // au compte (Direction, RH, Archives) ou accès « dossier » (plus bas).
+                ->when(! $user->hasCompanyWideScope(), fn (Builder $open) => $open->where(
+                    fn (Builder $level) => $level->where('folders.access_level', DocumentTree::ACCESS_ALL)
+                        ->orWhere(fn (Builder $habilitated) => $habilitated->whereNotNull('folders.permission')->whereIn('folders.permission', $granted)),
+                )))
                 ->orWhere(fn (Builder $sub) => $sub->where('folders.space', 'client')
                     ->whereIn('folders.client_id', Client::query()->fullyVisibleTo($user)->select('id')));
             PerimeterService::whereWithinFolders($query, $folders, $navigation);
