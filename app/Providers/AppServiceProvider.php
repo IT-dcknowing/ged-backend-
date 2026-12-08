@@ -92,6 +92,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('invitations', fn (Request $request) => Limit::perMinute(10)
             ->by('invitations|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
+        // Coller (08/12/2026) : chaque copie re-chiffre les fichiers ; 20 collages par minute et par compte.
+        RateLimiter::for('clipboard', fn (Request $request) => Limit::perMinute(20)
+            ->by('clipboard|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
         // Aperçus et téléchargements (choix 6 du 01/12/2026, constat F7) : 120 fichiers par minute
         // et par compte, pour freiner l'aspiration massive de documents.
         RateLimiter::for('document-files', fn (Request $request) => Limit::perMinute(120)

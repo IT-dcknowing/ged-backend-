@@ -34,7 +34,7 @@ class UserAdministrationService
      * compte : l'invitation reste « en échec » et peut être renvoyée.
      *
      * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null}  $data
-     * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
+     * @return array{0: User, 1: bool|null} le compte, et le résultat de l'envoi (null : envoi juste après la réponse)
      */
     public function create(array $data, User $actor): array
     {
@@ -67,21 +67,14 @@ class UserAdministrationService
         });
 
         $lock = $this->invitations->reserve($user);
+        $sent = $this->invitations->dispatch($user, $temporary, AccountCredentialsNotification::CREATED, $lock, $actor);
 
-        try {
-            $sent = $this->invitations->send($user, $temporary, AccountCredentialsNotification::CREATED);
-        } finally {
-            $lock->release();
-        }
-
-        // Jamais le mot de passe : seulement le résultat de l'envoi.
-        $this->audit->log(AuditEvent::UserCreated, true, $user, details: array_filter([
+        // Jamais le mot de passe ; le résultat de l'envoi est journalisé à part (Invitation envoyée ou non).
+        $this->audit->log(AuditEvent::UserCreated, true, $user, details: [
             'role' => $data['role'],
             'password' => 'generated',
             'must_change_password' => true,
-            'credentials_sent' => $sent,
-            'invitation_error' => $user->invitation_error,
-        ], fn ($value) => $value !== null), actor: $actor);
+        ], actor: $actor);
 
         return [$user->fresh(['department']), $sent];
     }
@@ -187,9 +180,9 @@ class UserAdministrationService
      * fermées, verrouillage levé, changement obligatoire. Envoyé par e-mail au titulaire, jamais
      * renvoyé à l'administrateur. Refusé si un envoi est en cours ou vient d'avoir lieu.
      *
-     * @return bool vrai si l'e-mail est parti
+     * @return bool|null résultat de l'envoi (null : envoi juste après la réponse)
      */
-    public function resetPassword(User $user, User $actor): bool
+    public function resetPassword(User $user, User $actor): ?bool
     {
         $this->ensurePrimaryIsProtected($user, $actor, 'user', 'réinitialiser le mot de passe de');
 
@@ -200,17 +193,15 @@ class UserAdministrationService
             $this->passwords->setPassword($user, $temporary, mustChange: true);
             $closed = $this->sessions->forUser($user);
             $this->lockouts->clear($user->email);
-
-            $sent = $this->invitations->send($user, $temporary, AccountCredentialsNotification::RESET);
-        } finally {
+        } catch (\Throwable $e) {
             $lock->release();
+
+            throw $e;
         }
 
-        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: array_filter([
-            'sessions_closed' => $closed,
-            'credentials_sent' => $sent,
-            'invitation_error' => $user->invitation_error,
-        ], fn ($value) => $value !== null), actor: $actor);
+        $sent = $this->invitations->dispatch($user, $temporary, AccountCredentialsNotification::RESET, $lock, $actor);
+
+        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: ['sessions_closed' => $closed], actor: $actor);
 
         return $sent;
     }

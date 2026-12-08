@@ -423,6 +423,110 @@ class FolderService
     }
 
     /**
+     * Copie d'un dossier ajouté et de ses sous-dossiers visibles par le compte (copier-coller,
+     * 08/12/2026), sans les documents : l'appelant les copie ensuite dans les nouveaux dossiers.
+     * Mêmes règles qu'un déplacement (même espace, ni dans lui-même, profondeur) ; les copies
+     * prennent la visibilité et la confidentialité du dossier de destination, comme un dossier
+     * créé à cet endroit. Un nom déjà pris devient « Nom - Copie », « Nom - Copie (2) »...
+     *
+     * @param  array<int, true>  $visible  dossiers visibles par le compte (id => true)
+     * @return array<int, Folder> dossier d'origine (id) => copie
+     */
+    public function copy(Folder $folder, Folder $destination, User $actor, array $visible): array
+    {
+        if ($folder->kind !== FolderKind::Free) {
+            throw ValidationException::withMessages(['folder' => 'Seul un dossier ajouté se copie.']);
+        }
+
+        if ($destination->space !== $folder->space || $destination->client_id !== $folder->client_id) {
+            throw ValidationException::withMessages(['destination_id' => 'La copie reste dans le même dossier client ou dans l\'Espace Cabinet.']);
+        }
+
+        if ($destination->id === $folder->id || $this->isDescendant($destination, $folder)) {
+            throw ValidationException::withMessages(['destination_id' => 'Un dossier ne se copie pas dans lui-même.']);
+        }
+
+        if ($destination->kind === FolderKind::Inbox || $destination->is_read_only) {
+            throw ValidationException::withMessages(['destination_id' => 'Ce dossier ne peut pas recevoir de sous-dossier.']);
+        }
+
+        if ($destination->level + 1 + $this->height($folder) > $this->maxLevel($destination)) {
+            throw ValidationException::withMessages(['destination_id' => 'La profondeur maximale serait dépassée.']);
+        }
+
+        $map = [];
+        $root = $this->copyNode($folder, $destination, $this->copyName($destination, $folder->name), $actor, $visible, $map);
+
+        $this->audit->log(AuditEvent::FolderCopied, true, details: [
+            'folder' => $root->auditReference(),
+            'source' => $folder->auditReference(),
+            'to' => $destination->auditReference(),
+            'folders' => count($map),
+        ], actor: $actor);
+
+        return $map;
+    }
+
+    /**
+     * @param  array<int, true>  $visible
+     * @param  array<int, Folder>  $map
+     */
+    private function copyNode(Folder $source, Folder $parent, string $name, User $actor, array $visible, array &$map): Folder
+    {
+        $copy = $this->store([
+            'company_id' => $parent->company_id,
+            'space' => $parent->space,
+            'parent_id' => $parent->id,
+            'client_id' => $parent->client_id,
+            'name' => $name,
+            'code' => $this->nextCode($parent),
+            'path' => $parent->path.'/'.$name,
+            'depth' => $parent->depth + 1,
+            'level' => $parent->level + 1,
+            'kind' => FolderKind::Free,
+            'model_key' => null,
+            'department_id' => $parent->department_id,
+            'client_visible' => $parent->client_visible,
+            'permission' => $parent->permission,
+            'access_level' => $parent->access_level,
+            'position' => $source->position ?? 1000,
+            'is_system' => false,
+            'created_by' => $actor->id,
+        ]);
+        $map[$source->id] = $copy;
+
+        $children = $this->folders((int) $source->company_id)->where('parent_id', $source->id)->orderBy('id')->get();
+
+        foreach ($children as $child) {
+            if (isset($visible[$child->id])) {
+                $this->copyNode($child, $copy, $child->name, $actor, $visible, $map);
+            }
+        }
+
+        return $copy;
+    }
+
+    /** Nom libre dans le dossier de destination, à la manière de l'explorateur de Windows. */
+    private function copyName(Folder $parent, string $name): string
+    {
+        $taken = $this->folders((int) $parent->company_id)->where('parent_id', $parent->id)->pluck('name')
+            ->map(fn ($value) => mb_strtolower((string) $value))->flip();
+
+        if (! $taken->has(mb_strtolower($name))) {
+            return $name;
+        }
+
+        for ($i = 1; ; $i++) {
+            $suffix = $i === 1 ? ' - Copie' : ' - Copie ('.$i.')';
+            $candidate = mb_substr($name, 0, 120 - mb_strlen($suffix)).$suffix;
+
+            if (! $taken->has(mb_strtolower($candidate))) {
+                return $candidate;
+            }
+        }
+    }
+
+    /**
      * Supprime un dossier ajouté vide (ni sous-dossier ni document).
      */
     public function delete(Folder $folder, User $actor): void

@@ -143,7 +143,7 @@ class CompanyService
      * le Super Administrateur ne le choisit plus.
      *
      * @param  array{name: string, email: string}  $data
-     * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
+     * @return array{0: User, 1: bool|null} le compte, et le résultat de l'envoi (null : envoi juste après la réponse)
      */
     public function createAdministrator(Company $company, array $data, User $actor): array
     {

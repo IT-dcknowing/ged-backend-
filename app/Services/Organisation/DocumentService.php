@@ -11,6 +11,7 @@ use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\Documents\Crypto\DocumentCipher;
+use App\Services\Documents\Crypto\DocumentIntegrityException;
 use App\Services\Documents\Processing\ScanResult;
 use App\Services\Documents\Processing\VirusScanner;
 use App\Services\Security\AuditLogger;
@@ -402,6 +403,124 @@ class DocumentService
         ], fn ($value) => $value !== null), actor: $actor);
 
         return $document->fresh();
+    }
+
+    /**
+     * Copie d'un document (copier-coller, 08/12/2026) : un nouveau document, avec la seule version
+     * courante, re-chiffrée sous une nouvelle clé, et la même fiche (type, date, tiers, libellé,
+     * montant). Mêmes règles qu'un dépôt dans le dossier de destination : périmètre, écriture,
+     * exercice clôturé, doublon, circuit de validation (la copie d'un document validé repasse par
+     * le circuit). Les partages et l'historique ne sont pas copiés. Même espace uniquement.
+     *
+     * Le quota de stockage est vérifié par l'appelant, une fois pour tout le lot.
+     */
+    public function copy(Document $document, Folder $destination, User $actor, bool $confirmShare = false): Document
+    {
+        $source = $document->folder;
+        $version = $document->currentVersion;
+        $type = $document->type;
+
+        if ($destination->space !== $source->space || $destination->client_id !== $source->client_id) {
+            throw ValidationException::withMessages(['destination_id' => 'La copie reste dans le même dossier client ou dans l\'Espace Cabinet.']);
+        }
+
+        $this->ensureWritable($destination, $actor);
+
+        if ($version === null || ! $this->storage->exists($version->storage_path)) {
+            throw ValidationException::withMessages(['document' => 'Fichier introuvable : le document ne peut pas être copié.']);
+        }
+
+        if ($version->scan_status === ScanResult::INFECTED) {
+            throw ValidationException::withMessages(['document' => 'Ce document contient un virus : il ne peut pas être copié.']);
+        }
+
+        if ($type === null || ! $type->is_active) {
+            throw ValidationException::withMessages(['document' => 'Le type de ce document est désactivé : il ne peut pas être copié.']);
+        }
+
+        $duplicate = DocumentVersion::query()
+            ->where(fn ($q) => $version->content_hmac !== null
+                ? $q->where('content_hmac', $version->content_hmac)
+                : $q->where('sha256', (string) $version->sha256))
+            ->whereHas('document', fn ($q) => $q->where('folder_id', $destination->id))
+            ->exists();
+
+        if ($duplicate) {
+            throw ValidationException::withMessages(['document' => 'Ce document est déjà présent dans le dossier de destination.']);
+        }
+
+        PerimeterService::ensureSharingConfirmed($source, $destination, $confirmShare);
+        $shared = PerimeterService::widensAudience($source, $destination);
+
+        try {
+            $stored = $this->storage->storeCopy($version->setRelation('document', $document), (int) $document->company_id);
+        } catch (DocumentIntegrityException $e) {
+            $this->logIntegrityFailure($document, $version, $actor, $e->getMessage());
+
+            throw $e;
+        }
+        $stored['scan_status'] = $version->scan_status;
+
+        try {
+            $copy = DB::transaction(function () use ($document, $destination, $type, $stored, $actor, $source, $shared) {
+                $name = $this->uniqueName($destination, $document->stored_name);
+
+                $copy = Document::create([
+                    'company_id' => $destination->company_id,
+                    'space' => $destination->space,
+                    'client_id' => $destination->client_id,
+                    'folder_id' => $destination->id,
+                    'document_type_id' => $type->id,
+                    'stored_name' => $name,
+                    'label' => $document->label,
+                    'tiers' => $document->tiers,
+                    'amount' => $document->amount,
+                    'document_date' => $document->document_date,
+                    // Nouveau dépôt : le circuit du type s'applique, quel que soit le statut de l'original.
+                    'status' => $status = DocumentValidationService::initialStatus($type, true),
+                    'submitted_at' => $status === Document::STATUS_PENDING ? now() : null,
+                    'versions_count' => 1,
+                    'depositor_id' => $actor->id,
+                ]);
+
+                $copyVersion = DocumentVersion::create($stored + [
+                    'document_id' => $copy->id,
+                    'version_number' => 1,
+                    'stored_name' => $name,
+                    'note' => mb_substr('Copie de '.$document->stored_name, 0, 500),
+                    'uploader_id' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                $copy->forceFill(['current_version_id' => $copyVersion->id])->save();
+                // Texte, index et aperçu de la copie, comme pour un dépôt.
+                ProcessDocumentVersion::dispatch($copyVersion->id);
+
+                if ($status === Document::STATUS_PENDING) {
+                    $this->validation->enterCircuit($copy, $actor);
+                }
+
+                $this->audit->log(AuditEvent::DocumentCopied, true, details: array_filter([
+                    'document' => $copy->auditReference(),
+                    'source' => $document->auditReference(),
+                    'from' => $source->auditReference(),
+                    'to' => $destination->auditReference(),
+                    'size_bytes' => $stored['size_bytes'],
+                    'status' => Document::STATUS_LABELS[$status],
+                    'shared_with_all' => $shared ? true : null,
+                ], fn ($value) => $value !== null), actor: $actor);
+
+                return $copy;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk(DocumentStorageService::DISK)->delete($stored['storage_path']);
+
+            throw $e;
+        }
+
+        $this->validation->notifyCurrentStep($copy, $actor);
+
+        return $copy;
     }
 
     /**

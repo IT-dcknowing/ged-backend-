@@ -20,6 +20,12 @@ enum AuditEvent: string
     case UserDeactivated = 'admin.user.deactivated';
     case UserActivated = 'admin.user.activated';
     case UserPasswordReset = 'admin.user.password_reset';
+    case UserInvitationSent = 'admin.user.invitation_sent';
+    case UserInvitationFailed = 'admin.user.invitation_failed';
+    case ProfileUpdated = 'auth.profile.updated';
+    case ProfilePhotoUpdated = 'auth.profile.photo_updated';
+    case ProfilePhotoRemoved = 'auth.profile.photo_removed';
+    case SessionsClosed = 'auth.sessions.closed';
     case UserUnlocked = 'admin.user.unlocked';
     case PrimaryTransferred = 'admin.user.primary_transferred';
     case PlatformAdminPasswordSet = 'platform.admin.password_set';
@@ -47,6 +53,7 @@ enum AuditEvent: string
     case FolderCreated = 'admin.folder.created';
     case FolderRenamed = 'admin.folder.renamed';
     case FolderMoved = 'admin.folder.moved';
+    case FolderCopied = 'admin.folder.copied';
     case FolderDeleted = 'admin.folder.deleted';
     case FolderAccessChanged = 'admin.folder.access_changed';
     case DocumentDeposited = 'document.deposited';
@@ -57,6 +64,7 @@ enum AuditEvent: string
     case DocumentVirusDetected = 'document.virus_detected';
     case DocumentSuggestionsApplied = 'document.suggestions_applied';
     case DocumentMoved = 'document.moved';
+    case DocumentCopied = 'document.copied';
     case DocumentViewed = 'document.viewed';
     case DocumentDownloaded = 'document.downloaded';
     case DocumentDeleted = 'document.deleted';
@@ -108,6 +116,12 @@ enum AuditEvent: string
             self::UserDeactivated => 'Désactivation de compte',
             self::UserActivated => 'Activation de compte',
             self::UserPasswordReset => 'Mot de passe temporaire régénéré',
+            self::UserInvitationSent => 'Invitation envoyée',
+            self::UserInvitationFailed => 'Invitation non envoyée',
+            self::ProfileUpdated => 'Modification du profil',
+            self::ProfilePhotoUpdated => 'Photo de profil ajoutée',
+            self::ProfilePhotoRemoved => 'Photo de profil retirée',
+            self::SessionsClosed => 'Sessions fermées par le titulaire',
             self::PrimaryTransferred => 'Transmission du compte principal',
             self::PlatformAdminPasswordSet => 'Mot de passe du Super Administrateur défini sur le serveur',
             self::UserUnlocked => 'Déverrouillage de compte',
@@ -135,6 +149,7 @@ enum AuditEvent: string
             self::FolderCreated => 'Création de dossier',
             self::FolderRenamed => 'Renommage de dossier',
             self::FolderMoved => 'Déplacement de dossier',
+            self::FolderCopied => 'Copie de dossier',
             self::FolderDeleted => 'Suppression de dossier',
             self::FolderAccessChanged => "Confidentialité d'une rubrique",
             self::DocumentDeposited => 'Dépôt de document',
@@ -145,6 +160,7 @@ enum AuditEvent: string
             self::DocumentVirusDetected => 'Virus détecté dans un fichier',
             self::DocumentSuggestionsApplied => 'Valeurs détectées appliquées',
             self::DocumentMoved => 'Déplacement de document',
+            self::DocumentCopied => 'Copie de document',
             self::DocumentViewed => 'Consultation de document',
             self::DocumentDownloaded => 'Téléchargement de document',
             self::DocumentDeleted => 'Suppression logique de document',

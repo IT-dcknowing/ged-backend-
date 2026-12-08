@@ -6,6 +6,7 @@ use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -87,13 +88,24 @@ class AccountCredentialsNotification extends Notification
             return null;
         }
 
-        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        $data = (string) Storage::disk('local')->get($path);
+        $disk = Storage::disk('local');
+        // Logo réduit une seule fois puis réutilisé (08/12/2026) : plusieurs secondes gagnées par envoi.
+        // Clé liée au fichier : un nouveau logo est réduit à son premier envoi.
+        $key = 'mail-logo:'.sha1($path.'|'.$disk->lastModified($path).'|'.$disk->size($path).'|'.self::LOGO_WIDTH);
+        $cached = Cache::remember($key, now()->addDays(30), function () use ($disk, $path) {
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $data = (string) $disk->get($path);
 
-        // Réduit (message léger) et converti en PNG (le WebP n'est pas lu partout) quand le serveur le
-        // permet ; sinon PNG ou JPEG tels quels, et pas de logo WebP (l'en-tête garde le nom de la GED).
-        return self::thumbnail($data)
-            ?? (isset(self::LOGO_TYPES[$extension]) ? ['data' => $data, 'name' => 'logo.'.$extension, 'mime' => self::LOGO_TYPES[$extension]] : null);
+            // Réduit (message léger) et converti en PNG (le WebP n'est pas lu partout) quand le serveur
+            // le permet ; sinon PNG ou JPEG tels quels, et pas de logo WebP (l'en-tête garde le nom).
+            $logo = self::thumbnail($data)
+                ?? (isset(self::LOGO_TYPES[$extension]) ? ['data' => $data, 'name' => 'logo.'.$extension, 'mime' => self::LOGO_TYPES[$extension]] : null);
+
+            // Base64 : le cache peut être une table de base de données (texte).
+            return $logo === null ? false : ['data' => base64_encode($logo['data'])] + $logo;
+        });
+
+        return is_array($cached) ? ['data' => (string) base64_decode($cached['data'], true)] + $cached : null;
     }
 
     /**

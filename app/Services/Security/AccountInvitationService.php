@@ -2,6 +2,7 @@
 
 namespace App\Services\Security;
 
+use App\Enums\AuditEvent;
 use App\Models\User;
 use App\Notifications\AccountCredentialsNotification;
 use Illuminate\Contracts\Cache\Lock;
@@ -16,8 +17,11 @@ use Throwable;
  * Invitations (08/12/2026) : envoi par e-mail du mot de passe temporaire au titulaire du compte, et
  * suivi de l'envoi (en attente, envoyée, échec ; expirée et acceptée sont calculées sur le compte).
  *
- * - Le mot de passe n'est jamais enregistré en clair : ni en base, ni dans la file d'attente (envoi
- *   immédiat), ni dans les journaux, ni dans une réponse de l'API.
+ * - Le mot de passe n'est jamais enregistré en clair : ni en base, ni dans la file d'attente, ni
+ *   dans les journaux, ni dans une réponse de l'API.
+ * - Envoi juste après la réponse (08/12/2026) : l'administrateur n'attend plus le serveur de
+ *   messagerie (plusieurs secondes) ; le mot de passe ne reste qu'en mémoire jusqu'à l'envoi, et
+ *   l'état de l'invitation (en attente, puis envoyée ou non envoyée) s'affiche dans la liste.
  * - Messagerie « log » (développement) : le message serait écrit en clair dans le journal technique ;
  *   l'invitation n'est donc pas envoyée et passe en échec « messagerie non configurée ».
  * - Un échec ne supprime pas le compte : son état reste visible et l'invitation peut être renvoyée.
@@ -38,6 +42,58 @@ class AccountInvitationService
 
     /** Messageries qui écriraient le mot de passe en clair dans un journal. */
     private const UNSAFE_MAILERS = ['log'];
+
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    /**
+     * Envoie l'invitation juste après la réponse HTTP, puis libère le verrou et journalise le résultat
+     * (« Invitation envoyée » ou « Invitation non envoyée »). Hors requête HTTP (commande artisan),
+     * l'envoi est immédiat.
+     *
+     * @return bool|null résultat de l'envoi s'il est immédiat, null s'il part après la réponse
+     */
+    public function dispatch(User $user, #[\SensitiveParameter] string $password, string $reason, Lock $lock, User $actor): ?bool
+    {
+        $user->forceFill(['invitation_status' => User::INVITATION_PENDING, 'invitation_error' => null])->saveQuietly();
+
+        $run = function () use ($user, $password, $reason, $lock, $actor): bool {
+            try {
+                $sent = $this->send($user, $password, $reason);
+            } finally {
+                $lock->release();
+            }
+
+            $this->audit->log($sent ? AuditEvent::UserInvitationSent : AuditEvent::UserInvitationFailed, $sent, $user, details: array_filter([
+                'reason' => $reason,
+                'error' => $user->invitation_error,
+            ], fn ($value) => $value !== null), actor: $actor);
+
+            return $sent;
+        };
+
+        if (app()->runningInConsole() && ! app()->runningUnitTests()) {
+            return $run();
+        }
+
+        $done = false;
+
+        app()->terminating(function () use ($run, &$done) {
+            // Une seule fois, même si l'application termine plusieurs requêtes (tests, serveurs persistants).
+            if ($done) {
+                return;
+            }
+            $done = true;
+
+            try {
+                $run();
+            } catch (Throwable $e) {
+                // Réponse déjà partie : l'incident est journalisé, l'invitation reste « en attente ».
+                report($e);
+            }
+        });
+
+        return null;
+    }
 
     /**
      * Réserve l'envoi d'une invitation au compte : refus si un envoi est en cours ou vient d'avoir

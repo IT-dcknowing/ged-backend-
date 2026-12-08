@@ -77,10 +77,11 @@ class AccountCredentialsMailTest extends TestCase
         Notification::fake();
         $response = $this->create()
             ->assertCreated()
-            ->assertJsonPath('credentials_sent', true)
-            ->assertJsonPath('invitation.status', 'envoyee')
-            ->assertJsonPath('invitation.label', 'Invitation envoyée')
-            ->assertJsonPath('message', 'Compte créé. L\'invitation a été envoyée par e-mail à f.bamba@exemple.test.');
+            // Envoi juste après la réponse (08/12/2026) : l'administrateur n'attend pas la messagerie.
+            ->assertJsonPath('credentials_sent', null)
+            ->assertJsonPath('invitation.status', 'en_attente')
+            ->assertJsonPath('invitation.label', 'Invitation en attente')
+            ->assertJsonPath('message', 'Compte créé. L\'invitation est en cours d\'envoi à f.bamba@exemple.test : son état s\'affiche sur le compte.');
         $password = $this->credentialsSentTo('f.bamba@exemple.test');
         $this->assertStringNotContainsString($password, $response->getContent());
 
@@ -105,7 +106,8 @@ class AccountCredentialsMailTest extends TestCase
 
         // Jamais dans le journal d'activité, jamais en file d'attente, jamais dans la fiche du compte.
         $this->assertStringNotContainsString($password, json_encode(AuditLog::query()->pluck('details')));
-        $this->assertTrue(AuditLog::query()->where('event', AuditEvent::UserCreated->value)->sole()->details['credentials_sent']);
+        $this->assertSame(User::INVITATION_SENT, $user->invitation_status);
+        $this->assertSame(AccountCredentialsNotification::CREATED, AuditLog::query()->where('event', AuditEvent::UserInvitationSent->value)->sole()->details['reason']);
         $this->assertNotInstanceOf(ShouldQueue::class, new AccountCredentialsNotification($password));
         $show = $this->actingAs($this->admin)->getJson("/api/v1/admin/users/{$user->id}")->assertOk()->assertJsonPath('data.invitation.status', 'envoyee');
         $this->assertStringNotContainsString($password, $show->getContent());
@@ -170,7 +172,8 @@ class AccountCredentialsMailTest extends TestCase
 
         // Renvoyer l'invitation : nouveau mot de passe valable, l'ancien ne sert plus.
         Notification::fake();
-        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', true)->assertJsonPath('invitation.status', 'envoyee');
+        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', null)->assertJsonPath('invitation.status', 'en_attente');
+        $this->assertSame(User::INVITATION_SENT, $user->fresh()->invitation_status);
         $fresh = $this->credentialsSentTo('f.bamba@exemple.test');
         $this->assertNotSame($expired, $fresh);
         $this->newBrowser();
@@ -186,23 +189,25 @@ class AccountCredentialsMailTest extends TestCase
 
         $this->create()
             ->assertCreated()
-            ->assertJsonPath('credentials_sent', false)
+            ->assertJsonPath('credentials_sent', null)
             ->assertJsonMissingPath('temporary_password')
-            ->assertJsonPath('invitation.status', 'echec')
-            ->assertJsonPath('invitation.error', 'Le serveur de messagerie est injoignable.')
-            ->assertJsonPath('message', 'Compte créé. L\'invitation n\'a pas pu être envoyée : le serveur de messagerie est injoignable. Corrigez le problème, puis utilisez « Renvoyer l\'invitation » sur ce compte.');
+            ->assertJsonPath('invitation.status', 'en_attente');
 
         $user = User::query()->where('email', 'f.bamba@exemple.test')->sole();
         $this->assertSame([User::INVITATION_FAILED, 'smtp_unreachable', null], [$user->invitation_status, $user->invitation_error, $user->invitation_sent_at]);
         Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context) => $message === 'Envoi des identifiants de connexion impossible.'
             && $context['exception'] === TransportException::class && $context['cause'] === 'smtp_unreachable'
             && ! array_key_exists('password', $context))->once();
-        $this->assertSame('smtp_unreachable', AuditLog::query()->where('event', AuditEvent::UserCreated->value)->sole()->details['invitation_error']);
+        $this->assertSame('smtp_unreachable', AuditLog::query()->where('event', AuditEvent::UserInvitationFailed->value)->sole()->details['error']);
+        $this->actingAs($this->admin)->getJson("/api/v1/admin/users/{$user->id}")
+            ->assertJsonPath('data.invitation.status', 'echec')
+            ->assertJsonPath('data.invitation.error', 'Le serveur de messagerie est injoignable.');
 
         // Messagerie rétablie : « Renvoyer l'invitation » génère et envoie un nouveau mot de passe.
         config(['mail.default' => 'array']);
         Notification::fake();
-        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', true);
+        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', null);
+        $this->assertSame(User::INVITATION_SENT, $user->fresh()->invitation_status);
         $this->newBrowser();
         $this->attemptLogin('f.bamba@exemple.test', $this->credentialsSentTo('f.bamba@exemple.test'))->assertOk();
     }
@@ -223,8 +228,8 @@ class AccountCredentialsMailTest extends TestCase
         Log::spy();
 
         $this->create()->assertCreated()
-            ->assertJsonPath('credentials_sent', false)
-            ->assertJsonPath('invitation.error', 'La messagerie du serveur n\'est pas configurée : renseignez les paramètres SMTP.');
+            ->assertJsonPath('credentials_sent', null);
+        $this->assertSame('mailer_not_configured', User::query()->where('email', 'f.bamba@exemple.test')->sole()->invitation_error);
         Notification::assertNothingSent();
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message) => str_contains($message, 'messagerie « log »'))->once();
     }
@@ -247,7 +252,7 @@ class AccountCredentialsMailTest extends TestCase
         $this->resend($user)->assertUnprocessable()->assertJsonValidationErrors(['invitation' => 'déjà en cours']);
         $lock->release();
 
-        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', true);
+        $this->resend($user)->assertOk()->assertJsonPath('credentials_sent', null);
         Notification::assertSentToTimes($user, AccountCredentialsNotification::class, 2);
     }
 

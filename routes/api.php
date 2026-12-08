@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\ClientController;
+use App\Http\Controllers\Api\V1\ClipboardController;
 use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\CompanyIdentityController;
 use App\Http\Controllers\Api\V1\CompanyLogoController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PasswordController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\PermanentFolderController;
+use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\ValidationCircuitController;
@@ -58,6 +60,20 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     | puis permission propre à chaque route (règle E4).
     */
     Route::middleware(['auth:sanctum', 'account.active', 'password.changed', 'organization.modules'])->group(function () {
+        /*
+        | Mon profil (08/12/2026) : informations, photo, sessions ouvertes, dernières connexions.
+        | Pour tout compte connecté, y compris ceux de la plateforme ; chacun ne modifie que le sien.
+        */
+        Route::prefix('profile')->name('profile.')->group(function () {
+            Route::patch('/', [ProfileController::class, 'update'])->name('update');
+            Route::post('/photo', [ProfileController::class, 'storePhoto'])->middleware('throttle:10,1')->name('photo.store');
+            Route::delete('/photo', [ProfileController::class, 'destroyPhoto'])->name('photo.destroy');
+            Route::get('/sessions', [ProfileController::class, 'sessions'])->name('sessions');
+            Route::post('/sessions/close', [ProfileController::class, 'closeSessions'])->name('sessions.close');
+            Route::get('/logins', [ProfileController::class, 'logins'])->name('logins');
+        });
+        Route::get('/users/{owner}/photo', [ProfileController::class, 'photo'])->whereNumber('owner')->name('users.photo');
+
         /*
         | Fonctions des organisations (04/12/2026) : refusées aux comptes de la plateforme
         | (Super Administrateur), même appelées directement (EnsureOrganizationMember).
@@ -150,6 +166,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::post('/zip-check', [BulkDocumentController::class, 'zipCheck'])->name('zip-check');
                 Route::get('/zip', [BulkDocumentController::class, 'zip'])->middleware('throttle:document-files')->name('zip');
             });
+            // Copier, couper, coller dans l'Explorateur (Ctrl+C, Ctrl+X, Ctrl+V, 08/12/2026).
+            Route::post('/clipboard/paste', [ClipboardController::class, 'paste'])->middleware('throttle:clipboard')->name('clipboard.paste');
 
             // Partage nominatif (série 2, point 6.1), déclaré avant /documents/{document}.
             Route::get('/documents/shared', [DocumentShareController::class, 'sharedWithMe'])->name('documents.shared');
@@ -223,12 +241,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::prefix('admin')->name('admin.')->group(function () {
             Route::middleware('permission:users.manage')->group(function () {
                 Route::get('/users', [UserController::class, 'index'])->name('users.index');
-                Route::post('/users', [UserController::class, 'store'])->name('users.store');
+                Route::post('/users', [UserController::class, 'store'])->middleware('response.early')->name('users.store');
                 Route::get('/users/{user}', [UserController::class, 'show'])->name('users.show');
                 Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
                 Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
                 Route::post('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
-                Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->middleware('throttle:invitations')->name('users.reset-password');
+                Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->middleware(['throttle:invitations', 'response.early'])->name('users.reset-password');
                 Route::post('/users/{user}/unlock', [UserController::class, 'unlock'])->name('users.unlock');
                 // Étape B (M4) : transmission du statut de compte principal, par le compte principal lui-même.
                 Route::post('/users/{user}/transfer-primary', [UserController::class, 'transferPrimary'])->name('users.transfer-primary');
@@ -282,7 +300,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::patch('/companies/{company}', [CompanyController::class, 'update'])->name('companies.update');
             Route::post('/companies/{company}/deactivate', [CompanyController::class, 'deactivate'])->name('companies.deactivate');
             Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
-            Route::post('/companies/{company}/administrators', [CompanyController::class, 'storeAdministrator'])->name('companies.administrators.store');
+            Route::post('/companies/{company}/administrators', [CompanyController::class, 'storeAdministrator'])->middleware('response.early')->name('companies.administrators.store');
             Route::get('/companies/{company}/logo', [CompanyLogoController::class, 'show'])->name('companies.logo.show');
             Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->name('companies.logo.update');
             Route::delete('/companies/{company}/logo', [CompanyLogoController::class, 'destroy'])->name('companies.logo.destroy');

@@ -36,7 +36,7 @@ class FirstLoginTest extends TestCase
             ->assertCreated()
             // Jamais montré à l'administrateur : envoyé par e-mail au titulaire (08/12/2026).
             ->assertJsonMissingPath('temporary_password')
-            ->assertJsonPath('credentials_sent', true);
+            ->assertJsonPath('credentials_sent', null);
         $temporary = $this->credentialsSentTo($email);
 
         $this->newBrowser();

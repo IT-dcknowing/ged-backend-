@@ -52,6 +52,12 @@ class User extends Authenticatable
         ];
     }
 
+    /** Photo de profil (08/12/2026) : adresse servie par l'API, qui change avec la photo ; null sans photo. */
+    public function photoUrl(): ?string
+    {
+        return $this->photo_path ? '/api/v1/users/'.$this->id.'/photo?v='.substr(sha1($this->photo_path), 0, 10) : null;
+    }
+
     /** Invitation (08/12/2026) : e-mail des identifiants en cours d'envoi, envoyé ou en échec. */
     public const INVITATION_PENDING = 'en_attente';
 

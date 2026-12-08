@@ -48,9 +48,9 @@ class CompanyAdministratorCredentialsTest extends TestCase
         Notification::fake();
         $response = $this->createAdministrator()->assertCreated()
             ->assertJsonMissingPath('temporary_password')
-            ->assertJsonPath('credentials_sent', true)
-            ->assertJsonPath('invitation.status', 'envoyee')
-            ->assertJsonPath('message', 'Administrateur créé. L\'invitation a été envoyée par e-mail à admin@acme.test.');
+            ->assertJsonPath('credentials_sent', null)
+            ->assertJsonPath('invitation.status', 'en_attente')
+            ->assertJsonPath('message', 'Administrateur créé. L\'invitation est en cours d\'envoi à admin@acme.test : son état s\'affiche sur le compte.');
         $password = $this->credentialsSentTo('admin@acme.test');
         $this->assertSame(14, strlen($password));
         $this->assertStringNotContainsString($password, $response->getContent());

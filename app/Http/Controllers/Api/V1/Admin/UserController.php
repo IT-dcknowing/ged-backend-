@@ -113,19 +113,24 @@ class UserController extends Controller
     /**
      * Réponse après l'envoi des identifiants : jamais le mot de passe, seulement le résultat de l'envoi.
      *
-     * @return array{credentials_sent: bool, message: string}
+     * Envoi juste après la réponse (08/12/2026) : credentials_sent vaut null et l'invitation est
+     * « en attente » ; la liste des comptes affiche ensuite « envoyée » ou « non envoyée ».
+     *
+     * @return array{credentials_sent: bool|null, message: string}
      */
-    public static function credentialsOutcome(User $user, bool $sent, string $done): array
+    public static function credentialsOutcome(User $user, ?bool $sent, string $done): array
     {
         $invitation = AdminUserResource::invitation($user);
 
         return [
             'credentials_sent' => $sent,
             'invitation' => $invitation,
-            'message' => $sent
-                ? $done.' L\'invitation a été envoyée par e-mail à '.$user->email.'.'
-                : $done.' L\'invitation n\'a pas pu être envoyée : '.Str::lcfirst((string) ($invitation['error'] ?? AccountInvitationService::ERRORS['unknown']))
+            'message' => match ($sent) {
+                null => $done.' L\'invitation est en cours d\'envoi à '.$user->email.' : son état s\'affiche sur le compte.',
+                true => $done.' L\'invitation a été envoyée par e-mail à '.$user->email.'.',
+                false => $done.' L\'invitation n\'a pas pu être envoyée : '.Str::lcfirst((string) ($invitation['error'] ?? AccountInvitationService::ERRORS['unknown']))
                     .' Corrigez le problème, puis utilisez « Renvoyer l\'invitation » sur ce compte.',
+            },
         ];
     }
 

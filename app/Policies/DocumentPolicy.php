@@ -67,6 +67,15 @@ class DocumentPolicy
     }
 
     /**
+     * Copier un document (Ctrl+C, 08/12/2026) : la copie est un nouveau dépôt, d'où documents.upload,
+     * sur un document du périmètre (un partage nominatif ne donne que la consultation).
+     */
+    public function copy(User $user, Document $document): bool
+    {
+        return $user->checkPermissionTo(PermissionName::DocumentsUpload->value) && $this->inPerimeter($user, $document);
+    }
+
+    /**
      * Métadonnées (INC-07, décisions L1 à L3) : date, tiers, libellé, montant. Document validé :
      * son valideur ou le Responsable GED (settings.documentary) seulement ; sinon documents.edit.
      */

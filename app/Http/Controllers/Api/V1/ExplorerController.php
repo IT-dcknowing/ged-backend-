@@ -262,6 +262,8 @@ class ExplorerController extends Controller
                 'add_folder' => $canManage && $folder->kind !== FolderKind::Inbox && ! $folder->is_read_only && $folder->level < $max,
                 'rename' => $canManage && $folder->isRenamable(),
                 'move' => $canManage && $free,
+                // Copier-coller (08/12/2026) : un dossier ajouté se copie avec son contenu.
+                'copy' => $canManage && $free,
                 'delete' => $canManage && $free,
             ],
         ];

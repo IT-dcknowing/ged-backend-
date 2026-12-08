@@ -312,7 +312,7 @@ class MultiCompanyTest extends TestCase
             ->assertJsonPath('data.role.key', 'admin_compagnie')
             ->assertJsonPath('data.company.code', 'AUT');
 
-        $response->assertJsonMissingPath('temporary_password')->assertJsonPath('credentials_sent', true);
+        $response->assertJsonMissingPath('temporary_password')->assertJsonPath('credentials_sent', null);
         $this->assertIsString($this->credentialsSentTo('admin.autre@exemple.test'));
         $this->assertSame($this->other->id, User::where('email', 'admin.autre@exemple.test')->value('company_id'));
 

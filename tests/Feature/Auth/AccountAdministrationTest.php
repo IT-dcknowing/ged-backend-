@@ -237,9 +237,10 @@ class AccountAdministrationTest extends TestCase
         $this->actingAs($admin)->postJson("/api/v1/admin/users/{$user->id}/reset-password")
             ->assertOk()
             ->assertJsonMissingPath('temporary_password')
-            ->assertJsonPath('credentials_sent', true)
-            ->assertJsonPath('invitation.status', 'envoyee')
-            ->assertJsonPath('message', 'Nouveau mot de passe temporaire généré : l\'ancien ne fonctionne plus et les sessions de ce compte ont été fermées. L\'invitation a été envoyée par e-mail à f.bamba@exemple.test.');
+            ->assertJsonPath('credentials_sent', null)
+            ->assertJsonPath('invitation.status', 'en_attente')
+            ->assertJsonPath('message', 'Nouveau mot de passe temporaire généré : l\'ancien ne fonctionne plus et les sessions de ce compte ont été fermées. L\'invitation est en cours d\'envoi à f.bamba@exemple.test : son état s\'affiche sur le compte.');
+        $this->assertSame(User::INVITATION_SENT, $user->fresh()->invitation_status);
         $temporary = $this->credentialsSentTo('f.bamba@exemple.test');
 
         $this->assertSame(0, $this->sessionCount($user));

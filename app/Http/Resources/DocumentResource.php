@@ -77,6 +77,8 @@ class DocumentResource extends JsonResource
             'can' => [
                 'download' => $user ? $user->can('download', $this->resource) && ! $this->deleted_at : false,
                 'move' => $user ? $user->can('move', $this->resource) && ! $this->deleted_at : false,
+                // Copier-coller (08/12/2026) : la copie est un nouveau dépôt.
+                'copy' => $user ? $user->can('copy', $this->resource) && ! $this->deleted_at : false,
                 'edit' => $user ? ! $this->deleted_at && ! $this->folder?->is_read_only && $user->can('updateMetadata', $this->resource) : false,
                 // Document validé : déplacement et corbeille demandent un motif (L3).
                 'reason_required' => $this->status === Document::STATUS_APPROVED,

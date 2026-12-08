@@ -47,6 +47,9 @@ return [
             'password' => env('MAIL_PASSWORD'),
             // Délai maximal de connexion au serveur SMTP (secondes) : un serveur muet ne bloque pas la création d'un compte.
             'timeout' => (int) env('MAIL_TIMEOUT', 15),
+            // Connexion en IPv4 (08/12/2026) : évite l'essai IPv6 préalable, lent chez certains hébergeurs.
+            // Vide pour laisser le système choisir.
+            'source_ip' => env('MAIL_SOURCE_IP', '0.0.0.0') ?: null,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 

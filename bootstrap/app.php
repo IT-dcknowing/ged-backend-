@@ -46,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'organization.modules' => EnsureOrganizationModule::class,
             'organization.member' => EnsureOrganizationMember::class,
             'permission' => PermissionMiddleware::class,
+            'response.early' => \App\Http\Middleware\FinishResponseEarly::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
