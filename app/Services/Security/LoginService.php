@@ -77,9 +77,22 @@ class LoginService
             ]);
         }
 
+        // Invitations (08/12/2026) : un mot de passe temporaire expiré ne permet plus de se connecter.
+        if ($user->temporaryPasswordExpired()) {
+            $this->audit->log(AuditEvent::LoginFailed, false, $user, $email, ['reason' => 'temporary_password_expired']);
+
+            throw ValidationException::withMessages([
+                'email' => 'Votre mot de passe temporaire a expiré. Demandez à l\'administrateur de la GED de vous renvoyer une invitation.',
+            ]);
+        }
+
         $this->lockouts->clear($email);
         Auth::guard('web')->login($user);
-        $user->forceFill(['last_login_at' => now()])->saveQuietly();
+        $user->forceFill(array_filter([
+            'last_login_at' => now(),
+            // Le mot de passe temporaire n'est parvenu qu'à l'adresse du compte : elle est vérifiée.
+            'email_verified_at' => $user->must_change_password && $user->email_verified_at === null ? now() : null,
+        ]))->saveQuietly();
         $this->audit->log(AuditEvent::LoginSucceeded, true, $user, $email);
 
         return $user;

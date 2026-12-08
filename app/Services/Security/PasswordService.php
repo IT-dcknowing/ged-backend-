@@ -3,6 +3,7 @@
 namespace App\Services\Security;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -24,7 +25,8 @@ class PasswordService
     private const DIGITS = '23456789';
 
     /**
-     * Enregistre un nouveau mot de passe et l'ajoute à l'historique.
+     * Enregistre un nouveau mot de passe et l'ajoute à l'historique. Un mot de passe à changer est
+     * temporaire et expire (invitations, 08/12/2026) ; un mot de passe choisi n'expire pas.
      */
     public function setPassword(User $user, #[\SensitiveParameter] string $plain, bool $mustChange): void
     {
@@ -33,10 +35,17 @@ class PasswordService
                 'password' => $plain,
                 'must_change_password' => $mustChange,
                 'password_changed_at' => now(),
+                'temporary_password_expires_at' => $mustChange ? self::temporaryExpiry() : null,
             ])->save();
 
             $this->recordCurrent($user);
         });
+    }
+
+    /** Fin de validité d'un mot de passe temporaire émis maintenant. */
+    public static function temporaryExpiry(): CarbonInterface
+    {
+        return now()->addHours((int) config('auth.invitations.temporary_password_ttl_hours', 24));
     }
 
     /**

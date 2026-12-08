@@ -138,10 +138,11 @@ class CompanyService
     }
 
     /**
-     * Crée un Administrateur de compagnie : mot de passe généré ou défini par le Super Administrateur,
-     * changement à la première connexion exigé ou non ; identifiants envoyés par e-mail au titulaire.
+     * Crée un Administrateur de compagnie. Invitations (08/12/2026) : comme tout compte, son mot de
+     * passe temporaire est généré, envoyé par e-mail au titulaire et à changer à la première connexion ;
+     * le Super Administrateur ne le choisit plus.
      *
-     * @param  array{name: string, email: string, password?: string|null, must_change_password?: bool}  $data
+     * @param  array{name: string, email: string}  $data
      * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
      */
     public function createAdministrator(Company $company, array $data, User $actor): array
@@ -152,8 +153,6 @@ class CompanyService
             'role' => RoleName::CompanyAdmin->value,
             'company_id' => $company->id,
             'department_id' => null,
-            'password' => $data['password'] ?? null,
-            'must_change_password' => (bool) ($data['must_change_password'] ?? true),
         ], $actor);
     }
 }

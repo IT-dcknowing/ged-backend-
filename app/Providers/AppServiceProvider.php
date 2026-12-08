@@ -88,6 +88,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('password-update', fn (Request $request) => Limit::perMinute(5)
             ->by('password-update|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
+        // Invitations (08/12/2026) : renvois limités par administrateur, en plus du délai par compte.
+        RateLimiter::for('invitations', fn (Request $request) => Limit::perMinute(10)
+            ->by('invitations|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
         // Aperçus et téléchargements (choix 6 du 01/12/2026, constat F7) : 120 fichiers par minute
         // et par compte, pour freiner l'aspiration massive de documents.
         RateLimiter::for('document-files', fn (Request $request) => Limit::perMinute(120)

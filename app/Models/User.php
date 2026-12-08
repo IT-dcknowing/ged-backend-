@@ -43,11 +43,49 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'temporary_password_expires_at' => 'datetime',
+            'invitation_sent_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
             'is_primary' => 'boolean',
         ];
+    }
+
+    /** Invitation (08/12/2026) : e-mail des identifiants en cours d'envoi, envoyé ou en échec. */
+    public const INVITATION_PENDING = 'en_attente';
+
+    public const INVITATION_SENT = 'envoyee';
+
+    public const INVITATION_FAILED = 'echec';
+
+    /** États calculés : mot de passe temporaire expiré, ou remplacé par le titulaire. */
+    public const INVITATION_EXPIRED = 'expiree';
+
+    public const INVITATION_ACCEPTED = 'acceptee';
+
+    /** Mot de passe temporaire encore à changer et dont la validité est dépassée. */
+    public function temporaryPasswordExpired(): bool
+    {
+        return $this->must_change_password
+            && $this->temporary_password_expires_at !== null
+            && $this->temporary_password_expires_at->isPast();
+    }
+
+    /**
+     * État de l'invitation montré à l'administrateur ; null pour un compte créé avant leur suivi.
+     */
+    public function invitationState(): ?string
+    {
+        if ($this->invitation_status === null) {
+            return null;
+        }
+
+        if (! $this->must_change_password) {
+            return self::INVITATION_ACCEPTED;
+        }
+
+        return $this->temporaryPasswordExpired() ? self::INVITATION_EXPIRED : $this->invitation_status;
     }
 
     /**

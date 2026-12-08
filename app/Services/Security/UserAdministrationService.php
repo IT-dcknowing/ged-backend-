@@ -9,9 +9,7 @@ use App\Notifications\AccountCredentialsNotification;
 use App\Services\Organisation\DepartmentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 /**
  * Gestion des comptes par le Super Administrateur (règles B1, B2, E3, G1, G2).
@@ -24,28 +22,25 @@ class UserAdministrationService
         private readonly LoginLockoutService $lockouts,
         private readonly AuditLogger $audit,
         private readonly DepartmentService $departments,
+        private readonly AccountInvitationService $invitations,
     ) {}
 
     /**
      * Crée un compte actif avec un mot de passe temporaire à changer à la première connexion.
      *
-     * Premier administrateur d'une organisation (02/12/2026) : le Super Administrateur peut définir
-     * lui-même le mot de passe (`password`) et choisir d'exiger ou non son changement à la première
-     * connexion (`must_change_password`, exigé par défaut).
+     * Invitations (08/12/2026) : le mot de passe est toujours généré (jamais choisi ni saisi par un
+     * administrateur), haché, valable un temps limité, et envoyé par e-mail au titulaire avec son
+     * adresse de connexion ; l'administrateur ne le voit jamais. Un échec d'envoi ne supprime pas le
+     * compte : l'invitation reste « en échec » et peut être renvoyée.
      *
-     * Identifiants (08/12/2026) : l'adresse e-mail et le mot de passe sont envoyés par e-mail au
-     * titulaire du compte ; l'administrateur ne voit jamais le mot de passe généré.
-     *
-     * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null, password?: string|null, must_change_password?: bool}  $data
+     * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null}  $data
      * @return array{0: User, 1: bool} le compte, et vrai si l'e-mail des identifiants est parti
      */
     public function create(array $data, User $actor): array
     {
-        $chosen = filled($data['password'] ?? null) ? (string) $data['password'] : null;
-        $temporary = $chosen === null ? $this->passwords->generateTemporary() : null;
-        $mustChange = (bool) ($data['must_change_password'] ?? true);
+        $temporary = $this->passwords->generateTemporary();
 
-        $user = DB::transaction(function () use ($data, $actor, $chosen, $temporary, $mustChange) {
+        $user = DB::transaction(function () use ($data, $actor, $temporary) {
             $user = new User([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -59,9 +54,11 @@ class UserAdministrationService
                 : ($actor->isPlatformAccount() ? ($data['company_id'] ?? null) : $actor->company_id);
             $user->forceFill([
                 'created_by' => $actor->id,
-                'password' => $chosen ?? $temporary,
-                'must_change_password' => $mustChange,
+                'password' => $temporary,
+                'must_change_password' => true,
                 'password_changed_at' => now(),
+                'temporary_password_expires_at' => PasswordService::temporaryExpiry(),
+                'invitation_status' => User::INVITATION_PENDING,
             ])->save();
             $user->syncRoles([$data['role']]);
             $this->passwords->recordCurrent($user);
@@ -69,15 +66,22 @@ class UserAdministrationService
             return $user;
         });
 
-        $sent = $this->sendCredentials($user, $chosen ?? (string) $temporary, AccountCredentialsNotification::CREATED, $mustChange);
+        $lock = $this->invitations->reserve($user);
 
-        // Jamais le mot de passe : seulement son origine, l'obligation de le changer et l'envoi.
-        $this->audit->log(AuditEvent::UserCreated, true, $user, details: [
+        try {
+            $sent = $this->invitations->send($user, $temporary, AccountCredentialsNotification::CREATED);
+        } finally {
+            $lock->release();
+        }
+
+        // Jamais le mot de passe : seulement le résultat de l'envoi.
+        $this->audit->log(AuditEvent::UserCreated, true, $user, details: array_filter([
             'role' => $data['role'],
-            'password' => $chosen === null ? 'generated' : 'defined',
-            'must_change_password' => $mustChange,
+            'password' => 'generated',
+            'must_change_password' => true,
             'credentials_sent' => $sent,
-        ], actor: $actor);
+            'invitation_error' => $user->invitation_error,
+        ], fn ($value) => $value !== null), actor: $actor);
 
         return [$user->fresh(['department']), $sent];
     }
@@ -179,8 +183,9 @@ class UserAdministrationService
     }
 
     /**
-     * Nouveau mot de passe temporaire : sessions fermées, verrouillage levé, changement obligatoire.
-     * Le mot de passe est envoyé par e-mail au titulaire (08/12/2026), jamais renvoyé à l'administrateur.
+     * Renvoyer l'invitation : nouveau mot de passe temporaire (l'ancien ne fonctionne plus), sessions
+     * fermées, verrouillage levé, changement obligatoire. Envoyé par e-mail au titulaire, jamais
+     * renvoyé à l'administrateur. Refusé si un envoi est en cours ou vient d'avoir lieu.
      *
      * @return bool vrai si l'e-mail est parti
      */
@@ -188,39 +193,26 @@ class UserAdministrationService
     {
         $this->ensurePrimaryIsProtected($user, $actor, 'user', 'réinitialiser le mot de passe de');
 
-        $temporary = $this->passwords->generateTemporary();
-        $this->passwords->setPassword($user, $temporary, mustChange: true);
-        $closed = $this->sessions->forUser($user);
-        $this->lockouts->clear($user->email);
+        $lock = $this->invitations->reserve($user);
 
-        $sent = $this->sendCredentials($user, $temporary, AccountCredentialsNotification::RESET, true);
+        try {
+            $temporary = $this->passwords->generateTemporary();
+            $this->passwords->setPassword($user, $temporary, mustChange: true);
+            $closed = $this->sessions->forUser($user);
+            $this->lockouts->clear($user->email);
 
-        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: ['sessions_closed' => $closed, 'credentials_sent' => $sent], actor: $actor);
+            $sent = $this->invitations->send($user, $temporary, AccountCredentialsNotification::RESET);
+        } finally {
+            $lock->release();
+        }
+
+        $this->audit->log(AuditEvent::UserPasswordReset, true, $user, details: array_filter([
+            'sessions_closed' => $closed,
+            'credentials_sent' => $sent,
+            'invitation_error' => $user->invitation_error,
+        ], fn ($value) => $value !== null), actor: $actor);
 
         return $sent;
-    }
-
-    /**
-     * Envoie les identifiants au titulaire. Un échec de la messagerie n'empêche pas l'opération :
-     * il est journalisé (sans le mot de passe) et signalé à l'administrateur, qui pourra renvoyer
-     * de nouveaux identifiants une fois la messagerie rétablie.
-     */
-    private function sendCredentials(User $user, #[\SensitiveParameter] string $password, string $reason, bool $mustChange): bool
-    {
-        try {
-            $user->notify(new AccountCredentialsNotification($password, $reason, $mustChange));
-
-            return true;
-        } catch (Throwable $e) {
-            Log::error('Envoi des identifiants de connexion impossible.', [
-                'user_id' => $user->id,
-                'reason' => $reason,
-                'exception' => $e::class,
-                'error' => $e->getMessage(),
-            ]);
-
-            return false;
-        }
     }
 
     public function unlock(User $user, User $actor): void

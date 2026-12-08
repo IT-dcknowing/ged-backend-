@@ -114,4 +114,20 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Invitations (08/12/2026)
+    |--------------------------------------------------------------------------
+    |
+    | Mot de passe temporaire envoyé par e-mail à la création d'un compte ou à
+    | « Renvoyer l'invitation » : durée de validité (heures) et délai minimal
+    | entre deux envois au même compte (secondes).
+    |
+    */
+
+    'invitations' => [
+        'temporary_password_ttl_hours' => max(1, (int) env('GED_TEMP_PASSWORD_TTL_HOURS', 24)),
+        'resend_cooldown_seconds' => max(0, (int) env('GED_INVITATION_COOLDOWN_SECONDS', 60)),
+    ],
+
 ];

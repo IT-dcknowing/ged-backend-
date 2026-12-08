@@ -238,7 +238,8 @@ class AccountAdministrationTest extends TestCase
             ->assertOk()
             ->assertJsonMissingPath('temporary_password')
             ->assertJsonPath('credentials_sent', true)
-            ->assertJsonPath('message', 'Nouveau mot de passe généré, toutes les sessions de ce compte ont été fermées. Les identifiants de connexion ont été envoyés par e-mail à f.bamba@exemple.test.');
+            ->assertJsonPath('invitation.status', 'envoyee')
+            ->assertJsonPath('message', 'Nouveau mot de passe temporaire généré : l\'ancien ne fonctionne plus et les sessions de ce compte ont été fermées. L\'invitation a été envoyée par e-mail à f.bamba@exemple.test.');
         $temporary = $this->credentialsSentTo('f.bamba@exemple.test');
 
         $this->assertSame(0, $this->sessionCount($user));

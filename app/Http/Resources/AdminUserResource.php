@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\User;
+use App\Services\Security\AccountInvitationService;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -51,9 +52,42 @@ class AdminUserResource extends JsonResource
             'locked_until' => $this->lockedUntil?->toIso8601String(),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'password_changed_at' => $this->password_changed_at?->toIso8601String(),
+            // Invitation (08/12/2026) : état de l'e-mail des identifiants, jamais le mot de passe.
+            'invitation' => self::invitation($this->resource),
             'created_at' => $this->created_at?->toIso8601String(),
             // Administrateur à l'origine du compte ; null pour un compte créé en ligne de commande.
             'created_by' => $this->creator ? ['id' => $this->creator->id, 'name' => $this->creator->name] : null,
+        ];
+    }
+
+    /**
+     * État de l'invitation : en attente, envoyée, échec (avec sa cause), expirée ou acceptée ; null
+     * pour un compte créé avant le suivi des invitations.
+     *
+     * @return array{status: string, label: string, sent_at: string|null, expires_at: string|null, error: string|null}|null
+     */
+    public static function invitation(User $user): ?array
+    {
+        $state = $user->invitationState();
+
+        if ($state === null) {
+            return null;
+        }
+
+        return [
+            'status' => $state,
+            'label' => match ($state) {
+                User::INVITATION_PENDING => 'Invitation en attente',
+                User::INVITATION_SENT => 'Invitation envoyée',
+                User::INVITATION_FAILED => 'Invitation non envoyée',
+                User::INVITATION_EXPIRED => 'Invitation expirée',
+                default => 'Invitation acceptée',
+            },
+            'sent_at' => $user->invitation_sent_at?->toIso8601String(),
+            'expires_at' => $user->must_change_password ? $user->temporary_password_expires_at?->toIso8601String() : null,
+            'error' => $state === User::INVITATION_FAILED && $user->invitation_error !== null
+                ? (AccountInvitationService::ERRORS[$user->invitation_error] ?? AccountInvitationService::ERRORS['unknown'])
+                : null,
         ];
     }
 }

@@ -228,7 +228,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
                 Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
                 Route::post('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
-                Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
+                Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->middleware('throttle:invitations')->name('users.reset-password');
                 Route::post('/users/{user}/unlock', [UserController::class, 'unlock'])->name('users.unlock');
                 // Étape B (M4) : transmission du statut de compte principal, par le compte principal lui-même.
                 Route::post('/users/{user}/transfer-primary', [UserController::class, 'transferPrimary'])->name('users.transfer-primary');

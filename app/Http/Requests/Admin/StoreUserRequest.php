@@ -6,6 +6,7 @@ use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 /**
  * Création d'un compte (lot 1.2 ; étape A : deux niveaux d'administration).
@@ -48,6 +49,8 @@ class StoreUserRequest extends FormRequest
                 ? ['required', 'integer', Rule::exists('compagnies', 'id')->where('is_active', true)]
                 : ['prohibited'],
             'department_id' => ['nullable', 'integer', $this->departmentRule()],
+            // Invitations (08/12/2026) : le mot de passe est toujours généré et envoyé au titulaire.
+            'password' => ['prohibited'],
         ];
     }
 
@@ -65,6 +68,7 @@ class StoreUserRequest extends FormRequest
                 ? 'Un Super Administrateur n\'appartient à aucune compagnie.'
                 : 'La compagnie du compte est celle de votre compte.',
             'department_id.exists' => 'Ce département n\'existe pas dans cette compagnie ou est désactivé.',
+            'password.prohibited' => 'Le mot de passe est généré automatiquement et envoyé par e-mail à la personne.',
         ];
     }
 
@@ -82,7 +86,7 @@ class StoreUserRequest extends FormRequest
         return $id === null ? null : (int) $id;
     }
 
-    private function departmentRule(): \Illuminate\Validation\Rules\Exists
+    private function departmentRule(): Exists
     {
         return Rule::exists('departments', 'id')
             ->where('is_active', true)

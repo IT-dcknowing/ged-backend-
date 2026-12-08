@@ -2,16 +2,20 @@
 
 namespace App\Notifications;
 
+use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Storage;
 
 /**
- * Identifiants de connexion envoyés au titulaire du compte (08/12/2026) : à la création du compte ou
- * après une réinitialisation par un administrateur. Le mot de passe n'est jamais affiché à
- * l'administrateur ni renvoyé par l'API : seul le titulaire le reçoit, par e-mail.
+ * Invitation : identifiants de connexion envoyés au titulaire du compte (08/12/2026), à la création
+ * du compte ou à « Renvoyer l'invitation ». Le mot de passe n'est jamais affiché à l'administrateur
+ * ni renvoyé par l'API : seul le titulaire le reçoit, par e-mail.
  *
- * Envoi immédiat, jamais mis en file d'attente : le mot de passe ne doit pas être enregistré dans la
- * table des tâches.
+ * Message HTML responsive aux couleurs de la GED (logo de l'organisation intégré au message s'il
+ * existe), avec une version texte. Envoi immédiat, jamais mis en file d'attente : le mot de passe ne
+ * doit pas être enregistré dans la table des tâches.
  */
 class AccountCredentialsNotification extends Notification
 {
@@ -19,10 +23,17 @@ class AccountCredentialsNotification extends Notification
 
     public const RESET = 'reset';
 
+    /** Formats de logo lus par les messageries courantes (le WebP ne l'est pas partout). */
+    private const LOGO_TYPES = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg'];
+
+    /** Largeur du logo intégré (pixels) : deux fois sa largeur affichée, net sur un écran haute densité. */
+    private const LOGO_WIDTH = 160;
+
     public function __construct(
         #[\SensitiveParameter] public readonly string $password,
         public readonly string $reason = self::CREATED,
         public readonly bool $mustChange = true,
+        public readonly ?CarbonInterface $expiresAt = null,
     ) {}
 
     /**
@@ -41,46 +52,82 @@ class AccountCredentialsNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         // Identité de l'organisation du compte, jamais une organisation codée en dur.
-        $company = $notifiable->company;
-        $sender = $company?->displayName() ?? config('app.platform_name');
+        $company = $notifiable instanceof User ? $notifiable->company : null;
+        $sender = $company?->displayName() ?? (string) config('app.platform_name');
+        $platform = 'GED '.$sender;
+        $expires = $this->expiresAt?->copy()->setTimezone((string) config('app.timezone'));
 
-        $mail = (new MailMessage)
+        return (new MailMessage)
             ->subject($this->reason === self::RESET
-                ? 'Nouveau mot de passe pour votre compte GED '.$sender
-                : 'Vos identifiants de connexion à la GED '.$sender)
-            ->greeting('Bonjour '.$notifiable->name.',')
-            ->line($this->reason === self::RESET
-                ? 'Un administrateur a réinitialisé le mot de passe de votre compte GED '.$sender.'. L\'ancien mot de passe n\'est plus valable.'
-                : 'Un compte vient d\'être créé pour vous sur la GED '.$sender.'. Voici vos identifiants de connexion :')
-            ->line('**Identifiant (adresse e-mail) :** '.self::code($notifiable->email))
-            ->line('**Mot de passe'.($this->mustChange ? ' temporaire' : '').' :** '.self::code($this->password))
-            ->action('Se connecter à la GED', $this->loginUrl())
-            ->line('Pour vous connecter : ouvrez la page de connexion, saisissez votre adresse e-mail, puis copiez et collez le mot de passe ci-dessus.')
-            ->line($this->mustChange
-                ? 'À la première connexion, vous devrez choisir votre propre mot de passe (8 caractères au moins, avec une majuscule, une minuscule et un chiffre).'
-                : 'Vous pourrez modifier ce mot de passe à tout moment depuis votre profil.')
-            ->line('Ne communiquez jamais ce mot de passe. Si vous n\'attendiez pas ce message, prévenez l\'administrateur de la GED.')
-            ->salutation('GED '.$sender);
-
-        // Fiche d'identité : raison sociale, immatriculation et coordonnées renseignées, en pied de message.
-        foreach ($company?->identityLines() ?? [] as $line) {
-            $mail->line($line);
-        }
-
-        return $mail;
+                ? 'Votre nouveau mot de passe temporaire pour la '.$platform
+                : 'Bienvenue sur la '.$platform.' : vos identifiants de connexion')
+            ->view(['emails.account-invitation', 'emails.account-invitation-text'], [
+                'platform' => $platform,
+                'name' => (string) $notifiable->name,
+                'email' => (string) $notifiable->email,
+                'password' => $this->password,
+                'reset' => $this->reason === self::RESET,
+                'mustChange' => $this->mustChange,
+                'expires' => $expires ? $expires->format('d/m/Y').' à '.$expires->format('H:i') : null,
+                'loginUrl' => $this->loginUrl(),
+                'identity' => $company?->identityLines() ?? [],
+                'logo' => $this->logo($company?->logo_path),
+            ]);
     }
 
     /**
-     * Valeur à copier, en police fixe. Les lignes du message sont échappées en HTML puis lues en
-     * Markdown : une valeur contenant & < > " ' ou ` (mot de passe défini par le Super Administrateur)
-     * est écrite en texte, ses signes Markdown neutralisés, pour s'afficher telle quelle.
+     * Logo de l'organisation (disque privé), intégré au message ; null s'il n'existe pas ou si son
+     * format n'est pas lu par les messageries.
+     *
+     * @return array{data: string, name: string, mime: string}|null
      */
-    private static function code(string $value): string
+    private function logo(?string $path): ?array
     {
-        if (! preg_match('/[&<>"\'`]/', $value)) {
-            return '`'.$value.'`';
+        if (! $path || ! Storage::disk('local')->exists($path)) {
+            return null;
         }
 
-        return (string) preg_replace('/([\\\\`*_\[\]()#+\-.!|~{}])/', '\\\\$1', $value);
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $data = (string) Storage::disk('local')->get($path);
+
+        // Réduit (message léger) et converti en PNG (le WebP n'est pas lu partout) quand le serveur le
+        // permet ; sinon PNG ou JPEG tels quels, et pas de logo WebP (l'en-tête garde le nom de la GED).
+        return self::thumbnail($data)
+            ?? (isset(self::LOGO_TYPES[$extension]) ? ['data' => $data, 'name' => 'logo.'.$extension, 'mime' => self::LOGO_TYPES[$extension]] : null);
+    }
+
+    /**
+     * Logo réduit à LOGO_WIDTH pixels de large au plus, en PNG (transparence conservée).
+     *
+     * @return array{data: string, name: string, mime: string}|null
+     */
+    private static function thumbnail(string $data): ?array
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagepng')) {
+            return null;
+        }
+
+        $source = @imagecreatefromstring($data);
+
+        if ($source === false) {
+            return null;
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $scale = min(1, self::LOGO_WIDTH / max(1, $width));
+        $image = imagecreatetruecolor(max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)));
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 255, 255, 255, 127));
+        imagecopyresampled($image, $source, 0, 0, 0, 0, imagesx($image), imagesy($image), $width, $height);
+
+        ob_start();
+        imagepng($image, null, 9);
+        $png = (string) ob_get_clean();
+        imagedestroy($source);
+        imagedestroy($image);
+
+        return $png !== '' ? ['data' => $png, 'name' => 'logo.png', 'mime' => 'image/png'] : null;
     }
 }

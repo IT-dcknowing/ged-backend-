@@ -2,17 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use App\Enums\RoleName;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Http\Resources\AdminUserResource;
 use App\Models\User;
+use App\Services\Security\AccountInvitationService;
 use App\Services\Security\LoginLockoutService;
 use App\Services\Security\UserAdministrationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -106,7 +107,7 @@ class UserController extends Controller
     {
         $sent = $this->admin->resetPassword($user, $request->user());
 
-        return response()->json(self::credentialsOutcome($user, $sent, 'Nouveau mot de passe généré, toutes les sessions de ce compte ont été fermées.'));
+        return response()->json(self::credentialsOutcome($user, $sent, 'Nouveau mot de passe temporaire généré : l\'ancien ne fonctionne plus et les sessions de ce compte ont été fermées.'));
     }
 
     /**
@@ -116,11 +117,15 @@ class UserController extends Controller
      */
     public static function credentialsOutcome(User $user, bool $sent, string $done): array
     {
+        $invitation = AdminUserResource::invitation($user);
+
         return [
             'credentials_sent' => $sent,
+            'invitation' => $invitation,
             'message' => $sent
-                ? $done.' Les identifiants de connexion ont été envoyés par e-mail à '.$user->email.'.'
-                : $done.' L\'e-mail des identifiants n\'a pas pu être envoyé : vérifiez la messagerie du serveur, puis utilisez « Renvoyer les identifiants » sur ce compte.',
+                ? $done.' L\'invitation a été envoyée par e-mail à '.$user->email.'.'
+                : $done.' L\'invitation n\'a pas pu être envoyée : '.Str::lcfirst((string) ($invitation['error'] ?? AccountInvitationService::ERRORS['unknown']))
+                    .' Corrigez le problème, puis utilisez « Renvoyer l\'invitation » sur ce compte.',
         ];
     }
 
