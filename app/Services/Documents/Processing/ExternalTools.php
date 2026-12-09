@@ -40,6 +40,7 @@ class ExternalTools
     public function ocr(string $image): string
     {
         $command = $this->command('tesseract') ?? throw new \RuntimeException('OCR non configuré.');
+        $this->ensureReasonableImage($image);
         $process = new Process([...$command, 'stdin', 'stdout', '-l', (string) config('processing.tesseract.languages', 'fra+eng')]);
         $process->setInput($image);
         $process->setTimeout((int) config('processing.tesseract.timeout', 120));
@@ -57,7 +58,13 @@ class ExternalTools
 
         return $this->memory->run(function (string $dir) use ($pdf, $command) {
             file_put_contents($dir.DIRECTORY_SEPARATOR.'source.pdf', $pdf);
-            $process = new Process([...$command, '-r', '200', '-png', '-l', (string) config('processing.pdftoppm.max_pages', 10), 'source.pdf', 'page'], $dir);
+            // Audit de sécurité (09/12/2026) : le plus grand côté de chaque page rendue est fixé
+            // en pixels (-scale-to, environ 200 dpi pour une page A4) au lieu d'une résolution :
+            // une page au format démesuré ne produit plus une image géante.
+            $process = new Process([
+                ...$command, '-scale-to', (string) max(500, (int) config('processing.pdftoppm.scale_to', 2400)), '-png',
+                '-l', (string) config('processing.pdftoppm.max_pages', 10), 'source.pdf', 'page',
+            ], $dir);
             $process->setTimeout(300);
             $process->mustRun();
             @unlink($dir.DIRECTORY_SEPARATOR.'source.pdf');
@@ -99,6 +106,27 @@ class ExternalTools
 
             return (string) file_get_contents($pdf);
         });
+    }
+
+    /**
+     * Refuse une image aux dimensions démesurées avant de la confier à Tesseract
+     * (« bombe » de décompression : petit fichier, milliards de pixels).
+     */
+    private function ensureReasonableImage(string $image): void
+    {
+        $size = @getimagesizefromstring($image);
+
+        if ($size === false) {
+            return; // Format non reconnu par PHP : Tesseract le rejettera lui-même.
+        }
+
+        [$width, $height] = $size;
+        $maxSide = max(500, (int) config('processing.max_image_side', 10000));
+        $maxPixels = (int) config('processing.max_image_pixels', 80_000_000);
+
+        if ($width > $maxSide || $height > $maxSide || $width * $height > $maxPixels) {
+            throw new \RuntimeException('Image trop grande pour l\'OCR.');
+        }
     }
 
     /**

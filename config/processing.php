@@ -15,6 +15,9 @@ return [
     // Antivirus ClamAV (démon clamd, commande INSTREAM) : tcp://127.0.0.1:3310 ou unix:///var/run/clamav/clamd.ctl
     'clamav' => [
         'enabled' => (bool) env('GED_CLAMAV_ENABLED', false),
+        // Antivirus obligatoire : un fichier « non analysé » (ClamAV indisponible au dépôt) n'est
+        // ni affiché ni téléchargé avant sa réanalyse. Par défaut : obligatoire dès que ClamAV est activé.
+        'required' => (bool) env('GED_CLAMAV_REQUIRED', env('GED_CLAMAV_ENABLED', false)),
         'socket' => env('GED_CLAMAV_SOCKET', 'tcp://127.0.0.1:3310'),
         'timeout' => (int) env('GED_CLAMAV_TIMEOUT', 30),
     ],
@@ -30,6 +33,8 @@ return [
     'pdftoppm' => [
         'binary' => env('GED_PDFTOPPM_BINARY'),
         'max_pages' => (int) env('GED_OCR_MAX_PAGES', 10),
+        // Plus grand côté d'une page rendue, en pixels (environ 200 dpi pour une page A4).
+        'scale_to' => (int) env('GED_OCR_PAGE_PIXELS', 2400),
     ],
 
     // Conversion Office vers PDF (LibreOffice sans interface), via memory_tmp.
@@ -57,4 +62,11 @@ return [
 
     // Taille maximale d'un fichier lu en mémoire pour l'extraction de texte (PDF, texte).
     'max_parse_bytes' => (int) env('GED_MAX_PARSE_BYTES', 50 * 1024 * 1024),
+
+    // Garde-fous contre les fichiers piégés (audit de sécurité du 09/12/2026) : mémoire maximale
+    // pour décompresser les flux d'un PDF, plus grand côté et nombre maximal de
+    // pixels d'une image confiée à l'OCR.
+    'pdf_decode_memory_limit' => (int) env('GED_PDF_DECODE_MEMORY_LIMIT', 64 * 1024 * 1024),
+    'max_image_side' => (int) env('GED_MAX_IMAGE_SIDE', 10000),
+    'max_image_pixels' => (int) env('GED_MAX_IMAGE_PIXELS', 80_000_000),
 ];

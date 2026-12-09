@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Document;
 use App\Models\ValidationCircuitStep;
+use App\Services\Documents\Processing\ScanResult;
 use App\Services\Organisation\DocumentStorageService;
 use App\Services\Organisation\DocumentValidationService;
 use Illuminate\Http\Request;
@@ -64,8 +65,8 @@ class DocumentResource extends JsonResource
                 'original_name' => $version->original_name,
                 'scan_status' => $version->scan_status,
                 // Étape 3 (T2) : un fichier Office converti en PDF s'affiche dans la visionneuse ;
-                // un fichier infecté jamais.
-                'previewable' => $version->scan_status !== 'infecte'
+                // un fichier infecté jamais, ni un fichier pas encore analysé si l'antivirus est obligatoire.
+                'previewable' => ! ScanResult::withheld($version->scan_status)
                     && (DocumentStorageService::previewable($version->mime_type, $version->extension) || $version->preview_status === 'disponible'),
                 'preview_converted' => ! DocumentStorageService::previewable($version->mime_type, $version->extension) && $version->preview_status === 'disponible',
                 'text_status' => $version->text_status,

@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureOrganizationMember;
 use App\Http\Middleware\EnsureOrganizationModule;
 use App\Http\Middleware\EnsurePasswordIsChanged;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SingleTransactionWrites;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -36,9 +37,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Une seule transaction (une seule synchronisation disque) par requête d'écriture.
         $middleware->appendToGroup('api', SingleTransactionWrites::class);
 
-        // Déconnexion après 30 minutes d'inactivité réelle (règle E1) : les rafraîchissements
+        // Déconnexion après 60 minutes d'inactivité réelle (règle E1) : les rafraîchissements
         // automatiques de l'interface (en-tête X-GED-Background) ne prolongent pas la session.
         $middleware->appendToGroup('api', EnforceIdleTimeout::class);
+
+        // En-têtes de sécurité sur toutes les réponses (audit de sécurité du 09/12/2026).
+        $middleware->append(SecurityHeaders::class);
 
         $middleware->alias([
             'account.active' => EnsureAccountIsActive::class,
@@ -128,12 +132,29 @@ return Application::configure(basePath: dirname(__DIR__))
         // qu'en développement local avec APP_DEBUG=true.
         $exceptions->render(function (Throwable $e, Request $request) use ($isApi) {
             if (! $isApi($request)
-                || $e instanceof HttpExceptionInterface
                 || $e instanceof HttpResponseException
                 || $e instanceof AuthenticationException
                 || $e instanceof ValidationException
                 || (config('app.debug') && ! app()->isProduction())) {
                 return null;
+            }
+
+            // Audit de sécurité (09/12/2026) : les autres erreurs HTTP (requête trop volumineuse,
+            // jeton CSRF expiré, abort...) gardent leur code et leur message rédigé pour
+            // l'utilisateur, mais jamais la trace, même si APP_DEBUG est resté à true en production.
+            if ($e instanceof HttpExceptionInterface) {
+                $status = $e->getStatusCode();
+
+                return response()->json([
+                    'message' => $e->getMessage() !== '' && ! in_array($status, [413, 419], true) ? $e->getMessage() : match ($status) {
+                        413 => 'Le fichier ou la requête est trop volumineux pour le serveur.',
+                        419 => 'Votre session a expiré. Réessayez.',
+                        429 => 'Trop de requêtes. Patientez une minute avant de réessayer.',
+                        503 => 'Le service est momentanément indisponible. Réessayez dans quelques instants.',
+                        default => 'La requête n\'a pas pu aboutir.',
+                    },
+                    'code' => $status === 419 ? 'CSRF_TOKEN_MISMATCH' : 'HTTP_'.$status,
+                ], $status, $e->getHeaders());
             }
 
             return response()->json([

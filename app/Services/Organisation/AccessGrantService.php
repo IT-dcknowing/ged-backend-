@@ -35,6 +35,11 @@ class AccessGrantService
                 throw ValidationException::withMessages(['user_id' => 'Ce compte n\'appartient pas à votre compagnie.']);
             }
 
+            // Audit de sécurité (09/12/2026) : personne ne s'ouvre lui-même un accès.
+            if ($user->is($actor)) {
+                throw ValidationException::withMessages(['user_id' => 'Vous ne pouvez pas vous ouvrir un accès à vous-même. Demandez-le à un autre administrateur.']);
+            }
+
             if ($user->hasCompanyWideScope()) {
                 throw ValidationException::withMessages(['user_id' => 'Ce compte voit déjà toute la compagnie : un accès nominatif est inutile.']);
             }

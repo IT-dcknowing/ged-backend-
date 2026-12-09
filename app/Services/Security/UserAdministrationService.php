@@ -6,9 +6,12 @@ use App\Enums\AuditEvent;
 use App\Enums\RoleName;
 use App\Models\User;
 use App\Notifications\AccountCredentialsNotification;
+use App\Notifications\EmailChangedNotification;
 use App\Services\Organisation\DepartmentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -23,6 +26,7 @@ class UserAdministrationService
         private readonly AuditLogger $audit,
         private readonly DepartmentService $departments,
         private readonly AccountInvitationService $invitations,
+        private readonly AdminAuthority $authority,
     ) {}
 
     /**
@@ -38,6 +42,9 @@ class UserAdministrationService
      */
     public function create(array $data, User $actor): array
     {
+        // Audit de sécurité (09/12/2026) : un compte délégué ne crée pas de compte plus puissant que lui.
+        $this->authority->ensureCanAssignRole($actor, $data['role'], $data['company_id'] ?? null);
+
         $temporary = $this->passwords->generateTemporary();
 
         $user = DB::transaction(function () use ($data, $actor, $temporary) {
@@ -91,6 +98,22 @@ class UserAdministrationService
         // Étape B (M4) : le compte principal n'est modifié que par lui-même, et ne change jamais de rôle.
         $this->ensurePrimaryIsProtected($user, $actor, 'user', 'modifier');
 
+        // Audit de sécurité (09/12/2026) : autorité de l'administrateur sur ce compte et sur le groupe choisi.
+        if (! $user->is($actor)) {
+            $this->authority->ensureCanManage($actor, $user);
+        }
+
+        if ($roleChanged) {
+            $this->authority->ensureCanAssignRole($actor, (string) $newRole, $user->company_id);
+        }
+
+        $previousEmail = $user->email;
+        $emailChanged = isset($data['email']) && mb_strtolower((string) $data['email']) !== mb_strtolower($previousEmail);
+
+        if ($emailChanged) {
+            $this->authority->ensureCanChangeEmail($actor, $user);
+        }
+
         if ($roleChanged && $user->is_primary) {
             throw ValidationException::withMessages([
                 'role' => 'Le compte Super Administrateur principal garde toujours son rôle.',
@@ -119,10 +142,19 @@ class UserAdministrationService
         $changes = array_keys(array_intersect_key($data, array_flip(['name', 'email', 'department_id'])));
         $details = ['fields' => $changes];
 
+        if ($roleChanged || ($emailChanged && ! $user->is($actor))) {
+            // Les droits ou l'adresse de connexion changent : l'utilisateur doit se reconnecter (règle E3).
+            $details['sessions_closed'] = $this->sessions->forUser($user);
+        }
+
         if ($roleChanged) {
             $details['role'] = ['from' => $previousRole, 'to' => $newRole];
-            // Les droits changent : l'utilisateur doit se reconnecter (règle E3).
-            $details['sessions_closed'] = $this->sessions->forUser($user);
+        }
+
+        if ($emailChanged) {
+            $details['email'] = ['from' => $previousEmail, 'to' => $user->email];
+            $this->lockouts->clear($previousEmail);
+            $this->warnPreviousAddress($user, $previousEmail);
         }
 
         $this->audit->log(AuditEvent::UserUpdated, true, $user, details: $details, actor: $actor);
@@ -142,6 +174,8 @@ class UserAdministrationService
                 'user' => 'Vous ne pouvez pas désactiver votre propre compte.',
             ]);
         }
+
+        $this->authority->ensureCanManage($actor, $user);
 
         // Étape B (M4) : le compte principal n'est jamais désactivé.
         if ($user->is_primary) {
@@ -169,6 +203,7 @@ class UserAdministrationService
 
     public function activate(User $user, User $actor): User
     {
+        $this->authority->ensureCanManage($actor, $user);
         $user->forceFill(['is_active' => true])->save();
         $this->audit->log(AuditEvent::UserActivated, true, $user, actor: $actor);
 
@@ -185,6 +220,7 @@ class UserAdministrationService
     public function resetPassword(User $user, User $actor): ?bool
     {
         $this->ensurePrimaryIsProtected($user, $actor, 'user', 'réinitialiser le mot de passe de');
+        $this->authority->ensureCanManage($actor, $user);
 
         $lock = $this->invitations->reserve($user);
 
@@ -208,6 +244,7 @@ class UserAdministrationService
 
     public function unlock(User $user, User $actor): void
     {
+        $this->authority->ensureCanManage($actor, $user);
         $this->lockouts->clear($user->email);
         $this->audit->log(AuditEvent::UserUnlocked, true, $user, actor: $actor);
     }
@@ -245,6 +282,23 @@ class UserAdministrationService
         ], actor: $actor);
 
         return $target->fresh(['department', 'company']);
+    }
+
+    /**
+     * Avertit l'ancienne adresse d'un changement d'adresse de connexion, après la réponse (l'envoi
+     * prend plusieurs secondes). Un échec d'envoi ne remet pas en cause le changement.
+     */
+    private function warnPreviousAddress(User $user, string $previousEmail): void
+    {
+        $newEmail = $user->email;
+
+        app()->terminating(function () use ($user, $previousEmail, $newEmail) {
+            try {
+                Notification::route('mail', $previousEmail)->notify(new EmailChangedNotification($user, $newEmail));
+            } catch (\Throwable) {
+                Log::warning('Avertissement de changement d\'adresse non envoyé.', ['user_id' => $user->id]);
+            }
+        });
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Services\Security\LoginLockoutService;
 use App\Services\Security\PasswordService;
 use App\Services\Security\SessionInvalidator;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -29,20 +30,29 @@ class PasswordResetController extends Controller
     public function forgot(ForgotPasswordRequest $request, AuditLogger $audit): JsonResponse
     {
         $email = mb_strtolower(trim((string) $request->input('email')));
-        $user = User::query()->where('email', $email)->first();
-        $sent = false;
 
-        if ($user?->is_active) {
-            // Laravel limite à un envoi par minute pour un même compte ; la réponse ne change pas.
-            $sent = Password::broker()->sendResetLink(['email' => $email]) === Password::RESET_LINK_SENT;
-        }
+        // Règle D3 : réponse identique dans tous les cas, y compris en durée. La recherche du
+        // compte et l'envoi (connexion SMTP) se font après la réponse : un compte actif ne
+        // répond pas plus lentement qu'une adresse inconnue (audit de sécurité du 09/12/2026).
+        app()->terminating(function () use ($email, $audit) {
+            $user = User::query()->where('email', $email)->first();
+            $sent = false;
 
-        $audit->log(AuditEvent::PasswordResetRequested, true, $user, $email, [
-            'account_found' => $user !== null,
-            'link_sent' => $sent,
-        ]);
+            try {
+                if ($user?->is_active) {
+                    // Laravel limite à un envoi par minute pour un même compte.
+                    $sent = Password::broker()->sendResetLink(['email' => $email]) === Password::RESET_LINK_SENT;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Envoi du lien de réinitialisation impossible.', ['exception' => $e::class]);
+            }
 
-        // Règle D3 : réponse identique dans tous les cas.
+            $audit->log(AuditEvent::PasswordResetRequested, true, $user, $email, [
+                'account_found' => $user !== null,
+                'link_sent' => $sent,
+            ]);
+        });
+
         return response()->json(['message' => self::REQUEST_ACKNOWLEDGED]);
     }
 

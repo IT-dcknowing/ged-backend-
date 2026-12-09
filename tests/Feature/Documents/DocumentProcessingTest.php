@@ -212,6 +212,30 @@ class DocumentProcessingTest extends TestCase
         $this->assertSame('analyse différée', AuditLog::query()->where('event', AuditEvent::DocumentVirusDetected)->firstOrFail()->details['moment']);
     }
 
+    public function test_a_mandatory_antivirus_withholds_unscanned_files_until_they_are_scanned(): void
+    {
+        $this->fakeScanner(false);
+        $document = $this->deposit(UploadedFile::fake()->createWithContent('attente.txt', 'Releve sain en attente'));
+        $this->assertSame('non_analyse', $this->version($document)->scan_status);
+
+        // Antivirus facultatif : le fichier non analysé reste consultable (comportement historique).
+        config(['processing.clamav.required' => false]);
+        $this->actingAs($this->collaborator)->get("/api/v1/documents/{$document->id}/download")->assertOk();
+
+        // Antivirus obligatoire : ni aperçu, ni téléchargement, ni ZIP avant la réanalyse.
+        config(['processing.clamav.required' => true]);
+        $this->actingAs($this->collaborator)->getJson("/api/v1/documents/{$document->id}/download")->assertStatus(409)->assertJsonPath('code', 'FILE_NOT_SCANNED');
+        $this->actingAs($this->collaborator)->getJson("/api/v1/documents/{$document->id}/preview")->assertStatus(409)->assertJsonPath('code', 'FILE_NOT_SCANNED');
+        $this->actingAs($this->collaborator)->getJson("/api/v1/documents/{$document->id}")->assertJsonPath('data.file.previewable', false);
+        $this->actingAs($this->collaborator)->postJson('/api/v1/documents/bulk/zip-check', ['ids' => [$document->id]])
+            ->assertOk()->assertJsonPath('count', 0)->assertJsonPath('skipped.0.reason', 'Fichier en attente de vérification par l\'antivirus.');
+
+        // Le service revient : la réanalyse libère le fichier.
+        $this->fakeScanner(true);
+        $this->artisan('ged:documents-process', ['--sync' => true])->assertSuccessful();
+        $this->actingAs($this->collaborator)->get("/api/v1/documents/{$document->id}/download")->assertOk();
+    }
+
     public function test_images_are_recognised_by_ocr_through_standard_input(): void
     {
         config(['processing.tesseract.binary' => [PHP_BINARY, base_path('tests/Fixtures/processing/fake-tesseract.php')]]);

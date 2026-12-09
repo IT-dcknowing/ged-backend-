@@ -166,7 +166,9 @@ class DepartmentService
      */
     private function eligibleManager(Department $department, int $userId): User
     {
-        $user = User::query()->lockForUpdate()->find($userId);
+        // Audit de sécurité (09/12/2026) : seulement un compte de la compagnie du département ; un
+        // identifiant d'une autre compagnie répond « n'existe pas », sans rien révéler de ce compte.
+        $user = User::query()->where('company_id', $department->company_id)->lockForUpdate()->find($userId);
         $reason = $user ? $this->ineligibilityReason($department, $user) : 'not_found';
 
         if ($reason === null && Department::query()->where('manager_id', $user->id)->whereKeyNot($department->id)->exists()) {

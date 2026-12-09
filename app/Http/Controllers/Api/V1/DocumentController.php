@@ -186,6 +186,14 @@ class DocumentController extends Controller
             ], 409);
         }
 
+        // Antivirus obligatoire : un fichier pas encore analysé attend sa réanalyse.
+        if (ScanResult::withheld($version->scan_status)) {
+            return response()->json([
+                'message' => 'Ce fichier n\'a pas encore été vérifié par l\'antivirus : il sera disponible après l\'analyse. Réessayez dans quelques minutes.',
+                'code' => 'FILE_NOT_SCANNED',
+            ], 409);
+        }
+
         $chunks = fn (?int $max = null) => $converted ? $this->storage->previewChunks($version, $max) : $this->storage->chunks($version, $max);
 
         try {

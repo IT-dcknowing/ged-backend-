@@ -52,7 +52,7 @@ class AccountAdministrationTest extends TestCase
     public function test_g2_the_last_active_super_administrator_cannot_lose_the_role(): void
     {
         $admin = $this->makeUser(RoleName::SuperAdmin);
-        $actor = $this->makeUser(RoleName::Director);
+        $actor = $this->makeUser(RoleName::CompanyAdmin);
 
         try {
             app(UserAdministrationService::class)->update($admin, ['role' => 'directeur'], $actor);
@@ -67,7 +67,7 @@ class AccountAdministrationTest extends TestCase
     public function test_g2_the_last_active_super_administrator_cannot_be_deactivated(): void
     {
         $admin = $this->makeUser(RoleName::SuperAdmin);
-        $actor = $this->makeUser(RoleName::Director);
+        $actor = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->expectException(ValidationException::class);
         app(UserAdministrationService::class)->deactivate($admin, $actor);
@@ -77,7 +77,7 @@ class AccountAdministrationTest extends TestCase
     {
         $admin = $this->makeUser(RoleName::SuperAdmin);
         $this->makeUser(RoleName::SuperAdmin, ['is_active' => false]);
-        $actor = $this->makeUser(RoleName::Director);
+        $actor = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->expectException(ValidationException::class);
         app(UserAdministrationService::class)->update($admin, ['role' => 'directeur'], $actor);

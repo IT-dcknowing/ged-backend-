@@ -35,7 +35,9 @@ use App\Http\Controllers\Api\V1\ValidationCircuitController;
 use App\Http\Controllers\Api\V1\ValidationController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('v1')->name('api.v1.')->group(function () {
+// Audit de sécurité (09/12/2026) : limite générale par compte (ou par adresse IP sans session),
+// en plus des limites propres aux actions coûteuses (AppServiceProvider::configureRateLimiting).
+Route::prefix('v1')->name('api.v1.')->middleware('throttle:api')->group(function () {
     Route::get('/health', HealthController::class)->name('health');
 
     /*
@@ -159,7 +161,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             });
 
             // Étape 2 (B1, B2) : actions groupées, déclarées avant /documents/{document} (« bulk » n'est pas un document).
-            Route::prefix('documents/bulk')->name('documents.bulk.')->group(function () {
+            Route::prefix('documents/bulk')->name('documents.bulk.')->middleware('throttle:bulk')->group(function () {
                 Route::post('/trash', [BulkDocumentController::class, 'trash'])->name('trash');
                 Route::post('/move', [BulkDocumentController::class, 'move'])->name('move');
                 Route::post('/submit', [BulkDocumentController::class, 'submit'])->name('submit');
@@ -176,7 +178,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/documents/{document}/shares', [DocumentShareController::class, 'index'])->name('documents.shares.index');
             Route::post('/documents/{document}/shares', [DocumentShareController::class, 'store'])->name('documents.shares.store');
             Route::delete('/documents/{document}/shares/{user}', [DocumentShareController::class, 'destroy'])->whereNumber('user')->name('documents.shares.destroy');
-            Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+            Route::post('/documents', [DocumentController::class, 'store'])->middleware('throttle:document-upload')->name('documents.store');
             Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
             Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
             Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->middleware('throttle:document-files')->name('documents.download');
@@ -184,7 +186,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             // INC-07 : modification des métadonnées (date, tiers, libellé, montant), nom recalculé.
             Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
             // En-tête (maquette : renderHeader) : recherche globale et notifications du compte.
-            Route::get('/search', SearchController::class)->name('search');
+            Route::get('/search', SearchController::class)->middleware('throttle:search')->name('search');
             // Recherche documentaire avancée (série 2, point 20) : mots, filtres, extraits, page par page.
             Route::get('/search/documents', [DocumentSearchController::class, 'index'])->middleware('throttle:document-search')->name('search.documents');
             Route::get('/search/documents/filters', [DocumentSearchController::class, 'filters'])->name('search.documents.filters');
@@ -212,7 +214,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/documents/{document}/correction', [ValidationController::class, 'requestCorrection'])->name('documents.correction');
             // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
             Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
-            Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
+            Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->middleware('throttle:document-upload')->name('documents.versions.store');
             Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->middleware('throttle:document-files')->name('documents.versions.download');
             // Étape 2 (B3) : restauration d'une ancienne version en nouvelle version.
             Route::post('/documents/{document}/versions/{version}/restore', [DocumentController::class, 'restoreVersion'])->whereNumber('version')->name('documents.versions.restore');
@@ -285,7 +287,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::middleware('permission:journal.view')->group(function () {
                 Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
                 Route::get('/audit-logs/options', [AuditLogController::class, 'options'])->name('audit-logs.options');
-                Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->name('audit-logs.export');
+                Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->middleware('throttle:exports')->name('audit-logs.export');
             });
         });
 
@@ -303,11 +305,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
             Route::post('/companies/{company}/administrators', [CompanyController::class, 'storeAdministrator'])->middleware('response.early')->name('companies.administrators.store');
             Route::get('/companies/{company}/logo', [CompanyLogoController::class, 'show'])->name('companies.logo.show');
-            Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->name('companies.logo.update');
+            Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->middleware('throttle:10,1')->name('companies.logo.update');
             Route::delete('/companies/{company}/logo', [CompanyLogoController::class, 'destroy'])->name('companies.logo.destroy');
             // Fiche d'identité (02/12/2026) : cachet de chaque organisation.
             Route::get('/companies/{company}/stamp', [CompanyIdentityController::class, 'showStamp'])->name('companies.stamp.show');
-            Route::post('/companies/{company}/stamp', [CompanyIdentityController::class, 'updateStamp'])->name('companies.stamp.update');
+            Route::post('/companies/{company}/stamp', [CompanyIdentityController::class, 'updateStamp'])->middleware('throttle:10,1')->name('companies.stamp.update');
             Route::delete('/companies/{company}/stamp', [CompanyIdentityController::class, 'destroyStamp'])->name('companies.stamp.destroy');
         });
 
@@ -317,7 +319,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         */
         Route::get('/company/logo', [CompanyLogoController::class, 'showOwn'])->middleware('organization.member')->name('company.logo.show');
         Route::middleware(['organization.member', 'permission:settings.manage'])->group(function () {
-            Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->name('company.logo.update');
+            Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->middleware('throttle:10,1')->name('company.logo.update');
             Route::delete('/company/logo', [CompanyLogoController::class, 'destroyOwn'])->name('company.logo.destroy');
             // Fiche d'identité de mon organisation (02/12/2026) ; le cachet n'est servi qu'à l'Administrateur.
             Route::get('/company/identity', [CompanyIdentityController::class, 'show'])->name('company.identity.show');

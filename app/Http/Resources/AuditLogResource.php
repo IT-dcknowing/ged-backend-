@@ -30,11 +30,11 @@ class AuditLogResource extends JsonResource
             'email' => $this->email,
             'user' => $this->user ? ['id' => $this->user->id, 'name' => $this->user->name] : null,
             'actor' => $this->actor ? ['id' => $this->actor->id, 'name' => $this->actor->name] : null,
-            'target' => AuditLogPresenter::target($this->resource),
+            'target' => AuditLogPresenter::target($this->resource, $request->user()),
             'company_id' => $this->company_id,
             'ip' => $this->ip,
             'user_agent' => $this->user_agent,
-            'details' => AuditLogPresenter::details($this->resource) ?: null,
+            'details' => AuditLogPresenter::details($this->resource, $request->user()) ?: null,
         ];
     }
 }

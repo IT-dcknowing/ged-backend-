@@ -16,6 +16,7 @@ use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -390,6 +391,12 @@ class FolderService
             throw ValidationException::withMessages(['destination_id' => 'Ce dossier ne peut pas recevoir de sous-dossier.']);
         }
 
+        // Audit de sécurité (09/12/2026) : la destination doit être ouverte en écriture au compte
+        // (pas seulement visible), sinon un accès en consultation suffisait à y faire entrer un dossier.
+        if (! Gate::forUser($actor)->allows('create', [Folder::class, $destination])) {
+            throw ValidationException::withMessages(['destination_id' => 'Votre accès au dossier de destination ne permet pas d\'y ajouter un dossier.']);
+        }
+
         if ($destination->id === $folder->parent_id) {
             throw ValidationException::withMessages(['destination_id' => 'Le dossier est déjà à cet emplacement.']);
         }
@@ -448,6 +455,12 @@ class FolderService
 
         if ($destination->kind === FolderKind::Inbox || $destination->is_read_only) {
             throw ValidationException::withMessages(['destination_id' => 'Ce dossier ne peut pas recevoir de sous-dossier.']);
+        }
+
+        // Audit de sécurité (09/12/2026) : la destination doit être ouverte en écriture au compte
+        // (pas seulement visible), sinon un accès en consultation suffisait à y faire entrer un dossier.
+        if (! Gate::forUser($actor)->allows('create', [Folder::class, $destination])) {
+            throw ValidationException::withMessages(['destination_id' => 'Votre accès au dossier de destination ne permet pas d\'y ajouter un dossier.']);
         }
 
         if ($destination->level + 1 + $this->height($folder) > $this->maxLevel($destination)) {

@@ -112,7 +112,10 @@ class Diagnostic extends Command
                 fclose($socket);
             }
         } else {
-            $this->check(true, 'ClamAV désactivé (fichiers marqués « Non analysé »)', '');
+            $this->check(! app()->isProduction(), 'ClamAV désactivé (fichiers marqués « Non analysé »)', 'En production, installez ClamAV (démon clamd) puis GED_CLAMAV_ENABLED=true : sans antivirus, un fichier piégé déposé est restitué tel quel aux autres utilisateurs.', warning: true);
+        }
+        if (config('processing.clamav.required') && ! config('processing.clamav.enabled')) {
+            $this->check(false, 'Antivirus obligatoire mais désactivé', 'GED_CLAMAV_REQUIRED=true sans GED_CLAMAV_ENABLED=true : aucun fichier ne peut être affiché ni téléchargé. Activez ClamAV ou retirez GED_CLAMAV_REQUIRED.');
         }
 
         $this->newLine();

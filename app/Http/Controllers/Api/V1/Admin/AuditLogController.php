@@ -97,7 +97,7 @@ class AuditLogController extends Controller
             [],
         ];
 
-        return response()->streamDownload(function () use ($query, $count, $heading) {
+        return response()->streamDownload(function () use ($query, $count, $heading, $actor) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             foreach ($heading as $row) {
@@ -108,7 +108,7 @@ class AuditLogController extends Controller
             // Par paquets de 500, dans la limite de l'export.
             for ($offset = 0; $offset < $count; $offset += 500) {
                 foreach ((clone $query)->offset($offset)->limit(min(500, $count - $offset))->get() as $log) {
-                    $this->writeRow($out, $log);
+                    $this->writeRow($out, $log, $actor);
                 }
             }
 
@@ -122,10 +122,11 @@ class AuditLogController extends Controller
     /**
      * @param  resource  $out
      */
-    private function writeRow($out, AuditLog $log): void
+    private function writeRow($out, AuditLog $log, User $viewer): void
     {
         $actor = $log->actor ?? $log->user;
-        $details = AuditLogPresenter::details($log);
+        // Audit de sécurité (09/12/2026) : mêmes masquages qu'à l'écran.
+        $details = AuditLogPresenter::details($log, $viewer);
 
         fputcsv($out, array_map([self::class, 'cell'], [
             $log->occurred_at->format('d/m/Y H:i:s'),
@@ -133,7 +134,7 @@ class AuditLogController extends Controller
             $actor?->email ?? $log->email ?? '',
             AuditLogPresenter::CATEGORIES[AuditLogPresenter::category($log->event)],
             $log->event->label(),
-            AuditLogPresenter::target($log) ?? '',
+            AuditLogPresenter::target($log, $viewer) ?? '',
             $log->result === 'success' ? 'Succès' : 'Échec',
             $log->ip ?? '',
             $details ? json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '',

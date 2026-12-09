@@ -4,10 +4,10 @@ namespace App\Console\Commands;
 
 use App\Enums\AuditEvent;
 use App\Enums\RoleName;
-use App\Models\LoginLockout;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\Security\AuditLogger;
+use App\Services\Security\LoginLockoutService;
 use App\Services\Security\PasswordService;
 use App\Services\Security\SessionInvalidator;
 use Illuminate\Console\Command;
@@ -31,7 +31,7 @@ class SetPlatformAdminPassword extends Command
 
     protected $description = 'Définit le mot de passe d\'un compte Super Administrateur existant (saisie masquée)';
 
-    public function handle(PasswordService $passwords, SessionInvalidator $sessions, AuditLogger $audit): int
+    public function handle(PasswordService $passwords, SessionInvalidator $sessions, AuditLogger $audit, LoginLockoutService $lockouts): int
     {
         $email = mb_strtolower(trim((string) $this->argument('email')));
         $user = User::query()->where('email', $email)->first();
@@ -58,7 +58,7 @@ class SetPlatformAdminPassword extends Command
 
         $passwords->setPassword($user, $secret, false);
         $user->forceFill(['is_active' => true])->save();
-        LoginLockout::query()->whereKey(LoginLockout::hashEmail($email))->delete();
+        $lockouts->clear($email);
         $closed = $sessions->forUser($user);
 
         $audit->log(AuditEvent::PlatformAdminPasswordSet, true, $user, details: ['sessions_closed' => $closed, 'canal' => 'ligne de commande']);

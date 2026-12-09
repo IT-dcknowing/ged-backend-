@@ -22,7 +22,7 @@ use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
 /**
- * Invitations (08/12/2026) : le mot de passe temporaire est généré, haché, valable 24 heures et
+ * Invitations (08/12/2026) : le mot de passe temporaire est généré, haché, valable 10 minutes et
  * envoyé par e-mail au titulaire ; l'administrateur ne le voit jamais. Suivi de l'invitation
  * (en attente, envoyée, échec, expirée, acceptée), renvoi maîtrisé, aucune fuite du mot de passe.
  */
@@ -85,13 +85,13 @@ class AccountCredentialsMailTest extends TestCase
         $password = $this->credentialsSentTo('f.bamba@exemple.test');
         $this->assertStringNotContainsString($password, $response->getContent());
 
-        // Mot de passe aléatoire, haché, à changer, valable 24 heures.
+        // Mot de passe aléatoire, haché, à changer, valable 10 minutes.
         $user = User::query()->where('email', 'f.bamba@exemple.test')->sole();
         $this->assertMatchesRegularExpression('/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)[A-Za-z\d]{14}$/', $password);
         $this->assertNotSame($password, $user->getRawOriginal('password'));
         $this->assertTrue(Hash::check($password, $user->password));
         $this->assertTrue($user->must_change_password);
-        $this->assertEqualsWithDelta(now()->addHours(24)->timestamp, $user->temporary_password_expires_at->timestamp, 5);
+        $this->assertEqualsWithDelta(now()->addMinutes(10)->timestamp, $user->temporary_password_expires_at->timestamp, 5);
         $this->assertNotNull($user->invitation_sent_at);
 
         // Le message : bienvenue, identifiant, mot de passe, validité, lien et étapes de connexion.
@@ -155,14 +155,14 @@ class AccountCredentialsMailTest extends TestCase
 
     public function test_an_expired_temporary_password_no_longer_opens_a_session_until_a_new_invitation(): void
     {
-        config(['auth.invitations.temporary_password_ttl_hours' => 48]);
+        config(['auth.invitations.temporary_password_ttl_minutes' => 30]);
         Notification::fake();
         $this->create()->assertCreated();
         $expired = $this->credentialsSentTo('f.bamba@exemple.test');
         $user = User::query()->where('email', 'f.bamba@exemple.test')->sole();
-        $this->assertEqualsWithDelta(now()->addHours(48)->timestamp, $user->temporary_password_expires_at->timestamp, 5);
+        $this->assertEqualsWithDelta(now()->addMinutes(30)->timestamp, $user->temporary_password_expires_at->timestamp, 5);
 
-        $this->travel(49)->hours();
+        $this->travel(31)->minutes();
         $this->newBrowser();
         $this->attemptLogin('f.bamba@exemple.test', $expired)->assertUnprocessable()
             ->assertJsonValidationErrors(['email' => 'Votre mot de passe temporaire a expiré']);

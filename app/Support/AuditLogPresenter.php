@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use App\Models\AuditLog;
+use App\Models\User;
 
 /**
  * Présentation d'une entrée du journal pour l'écran « Journal d'activité » (maquette : vJournal) :
@@ -25,6 +26,80 @@ class AuditLogPresenter
     /** Clés jamais affichées, par précaution. */
     private const HIDDEN_KEYS = ['token', 'password', 'current_password', 'new_password'];
 
+    /** Objet d'une entrée masquée (document ou dossier auquel le lecteur n'a pas accès). */
+    public const CONFIDENTIAL_TARGET = 'Élément confidentiel';
+
+    /** Informations conservées d'une entrée masquée : aucune ne révèle le contenu. */
+    private const CONFIDENTIAL_KEPT = ['step', 'version', 'count', 'truncated'];
+
+    /**
+     * Audit de sécurité (09/12/2026) : une entrée qui cite un document ou un dossier que le lecteur
+     * ne peut pas ouvrir (espace restreint RH, Direction, KYC, Archives, dossier d'un autre service)
+     * est masquée : ni nom, ni chemin, ni motif. Le compte de la plateforme ne voit jamais le
+     * contenu documentaire des organisations.
+     */
+    public static function hiddenFrom(AuditLog $log, ?User $viewer): bool
+    {
+        if ($viewer === null) {
+            return false;
+        }
+
+        $folders = self::folderIds($log->details ?? []);
+
+        if ($folders === []) {
+            return false;
+        }
+
+        if ($viewer->isPlatformAccount()) {
+            return true;
+        }
+
+        $accessible = AccessCache::accessibleFolderIds($viewer);
+
+        foreach ($folders as $id) {
+            if (isset($accessible[$id])) {
+                continue;
+            }
+
+            // Dossier supprimé depuis : plus de droits à vérifier ; montré aux seuls comptes qui
+            // voient toute l'organisation.
+            if (AccessCache::folderExists($viewer, $id) || ! $viewer->hasCompanyWideScope()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Dossiers cités par une entrée : référence de dossier (id et chemin) ou dossier d'un document.
+     *
+     * @param  array<array-key, mixed>  $details
+     * @return list<int>
+     */
+    private static function folderIds(array $details): array
+    {
+        $ids = [];
+
+        array_walk($details, function ($value) use (&$ids) {
+            if (! is_array($value)) {
+                return;
+            }
+
+            if (isset($value['folder_id']) && is_numeric($value['folder_id'])) {
+                $ids[] = (int) $value['folder_id'];
+            }
+
+            if (isset($value['id'], $value['path']) && is_numeric($value['id'])) {
+                $ids[] = (int) $value['id'];
+            }
+
+            array_push($ids, ...self::folderIds($value));
+        });
+
+        return array_values(array_unique($ids));
+    }
+
     public static function category(AuditEvent $event): string
     {
         $value = $event->value;
@@ -42,8 +117,12 @@ class AuditLogPresenter
     /**
      * Objet concerné : document, dossier, client, département, compagnie, groupe, exercice ou compte.
      */
-    public static function target(AuditLog $log): ?string
+    public static function target(AuditLog $log, ?User $viewer = null): ?string
     {
+        if (self::hiddenFrom($log, $viewer)) {
+            return self::CONFIDENTIAL_TARGET;
+        }
+
         $d = $log->details ?? [];
 
         foreach (['document', 'folder', 'client', 'department', 'company'] as $key) {
@@ -81,8 +160,17 @@ class AuditLogPresenter
      *
      * @return array<string, mixed>
      */
-    public static function details(AuditLog $log): array
+    public static function details(AuditLog $log, ?User $viewer = null): array
     {
+        if (self::hiddenFrom($log, $viewer)) {
+            $kept = array_filter(
+                array_intersect_key($log->details ?? [], array_flip(self::CONFIDENTIAL_KEPT)),
+                fn ($value) => is_scalar($value),
+            );
+
+            return ['confidentiel' => 'Détails masqués : document ou dossier d\'un espace auquel vous n\'avez pas accès.'] + $kept;
+        }
+
         return self::readable(array_diff_key($log->details ?? [], array_flip(self::HIDDEN_KEYS)));
     }
 

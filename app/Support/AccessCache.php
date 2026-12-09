@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\DocumentShare;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Organisation\PerimeterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -62,6 +63,29 @@ final class AccessCache
             DB::table('client_department')->where('department_id', $user->department_id)->pluck('client_id')->map(fn ($id) => (int) $id)->all(),
             true,
         ));
+    }
+
+    /**
+     * Dossier ouvert en écriture au compte (PerimeterService::canWrite), mémorisé par dossier.
+     */
+    public static function canWrite(User $user, Folder|int $folder): bool
+    {
+        $id = $folder instanceof Folder ? (int) $folder->getKey() : $folder;
+
+        return self::remember('writable.'.$user->getKey().'.'.$id, function () use ($user, $folder) {
+            $folder = $folder instanceof Folder ? $folder : Folder::query()->find($folder);
+
+            return $folder !== null && PerimeterService::canWrite($user, $folder);
+        });
+    }
+
+    /**
+     * Le dossier existe encore dans la compagnie du compte (journal d'activité : un dossier supprimé
+     * n'a plus de droits à vérifier).
+     */
+    public static function folderExists(User $user, int $folderId): bool
+    {
+        return self::remember('folder-exists.'.$user->getKey().'.'.$folderId, fn () => Folder::query()->whereKey($folderId)->exists());
     }
 
     /** À appeler après une modification des droits au cours de la même requête. */

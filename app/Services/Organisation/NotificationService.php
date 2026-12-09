@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 /**
@@ -38,7 +39,10 @@ class NotificationService
     public function documentSubmitted(Document $document, User $actor, ?Collection $approvers = null): void
     {
         $this->safely(function () use ($document, $actor, $approvers) {
-            $recipients = $approvers ?? $this->defaultApprovers($document);
+            // Audit de sécurité (09/12/2026) : seuls les comptes qui peuvent ouvrir le document sont
+            // prévenus (le libellé et le client ne sortent pas d'un espace restreint).
+            $recipients = ($approvers ?? $this->defaultApprovers($document))
+                ->filter(fn (User $user) => $this->canSee($user, $document));
             $steps = $document->validation_steps ?? [];
             $step = count($steps) > 1 && $document->validation_step !== null
                 ? ' Étape '.$document->validation_step.'/'.count($steps).' : '.($steps[$document->validation_step - 1]['label'] ?? '').'.'
@@ -170,12 +174,17 @@ class NotificationService
             $recipients = $this->companyUsers((int) $document->company_id)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::SettingsDocumentary->value));
 
             foreach ($recipients as $user) {
+                // Audit de sécurité (09/12/2026) : le nom du document n'est donné qu'à qui peut l'ouvrir.
+                $where = $this->canSee($user, $document)
+                    ? '« '.$document->stored_name.' »'
+                    : 'un document d\'un espace restreint';
+
                 UserNotification::create([
                     'company_id' => $document->company_id,
                     'user_id' => $user->id,
                     'kind' => 'document.virus',
                     'icon' => 'shield-alert',
-                    'text' => 'Virus détecté (« '.$signature.' ») dans « '.$document->stored_name.' » : le fichier est bloqué.',
+                    'text' => 'Virus détecté (« '.$signature.' ») dans '.$where.' : le fichier est bloqué.',
                     'link' => '/journal',
                     'created_at' => now(),
                 ]);
@@ -197,6 +206,11 @@ class NotificationService
             'link' => '/',
             'created_at' => now(),
         ]);
+    }
+
+    private function canSee(User $user, Document $document): bool
+    {
+        return Gate::forUser($user)->allows('view', $document);
     }
 
     /**

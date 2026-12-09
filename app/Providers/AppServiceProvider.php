@@ -105,5 +105,29 @@ class AppServiceProvider extends ServiceProvider
         // de résultats par minute et par compte suffisent à une recherche au fil de la saisie.
         RateLimiter::for('document-search', fn (Request $request) => Limit::perMinute(90)
             ->by('document-search|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Audit de sécurité (09/12/2026) : un compte compromis ou malveillant ne doit pas pouvoir
+        // saturer le serveur (disque, processeur, base). Limites larges pour un usage normal.
+        // Limite générale de l'API : 600 requêtes par minute et par compte (l'interface en envoie
+        // une dizaine par écran), 120 par adresse IP sans session.
+        RateLimiter::for('api', fn (Request $request) => $request->user()
+            ? Limit::perMinute(600)->by('api|user|'.$request->user()->getAuthIdentifier())
+            : Limit::perMinute(120)->by('api|ip|'.$request->ip()));
+
+        // Dépôts et nouvelles versions : chiffrement et analyse de chaque fichier (jusqu'à 20 par envoi).
+        RateLimiter::for('document-upload', fn (Request $request) => Limit::perMinute(30)
+            ->by('document-upload|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Recherche de l'en-tête, lancée au fil de la saisie.
+        RateLimiter::for('search', fn (Request $request) => Limit::perMinute(120)
+            ->by('search|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Actions groupées (corbeille, déplacement, soumission, préparation d'archive ZIP).
+        RateLimiter::for('bulk', fn (Request $request) => Limit::perMinute(30)
+            ->by('bulk|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Exports (journal d'activité en CSV).
+        RateLimiter::for('exports', fn (Request $request) => Limit::perMinute(10)
+            ->by('exports|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
     }
 }

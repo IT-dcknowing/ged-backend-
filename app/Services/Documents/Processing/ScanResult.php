@@ -38,4 +38,15 @@ final class ScanResult
     {
         return $this->status === self::INFECTED;
     }
+
+    /**
+     * Le fichier doit-il être retenu (ni affiché, ni téléchargé) ? Un fichier infecté l'est
+     * toujours ; un fichier « non analysé » l'est quand l'antivirus est obligatoire
+     * (processing.clamav.required, audit de sécurité du 09/12/2026), jusqu'à sa réanalyse.
+     */
+    public static function withheld(?string $status): bool
+    {
+        return $status === self::INFECTED
+            || ($status === self::NOT_SCANNED && (bool) config('processing.clamav.required', false));
+    }
 }

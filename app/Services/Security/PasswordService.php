@@ -45,7 +45,7 @@ class PasswordService
     /** Fin de validité d'un mot de passe temporaire émis maintenant. */
     public static function temporaryExpiry(): CarbonInterface
     {
-        return now()->addHours((int) config('auth.invitations.temporary_password_ttl_hours', 24));
+        return now()->addMinutes((int) config('auth.invitations.temporary_password_ttl_minutes', 10));
     }
 
     /**

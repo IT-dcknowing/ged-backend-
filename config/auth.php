@@ -126,7 +126,9 @@ return [
     */
 
     'invitations' => [
-        'temporary_password_ttl_hours' => max(1, (int) env('GED_TEMP_PASSWORD_TTL_HOURS', 24)),
+        // Durée de validité du mot de passe temporaire envoyé par e-mail, en minutes (10 par défaut,
+        // demande du 09/12/2026) : passé ce délai, il faut renvoyer l'invitation.
+        'temporary_password_ttl_minutes' => max(5, (int) env('GED_TEMP_PASSWORD_TTL_MINUTES', 10)),
         'resend_cooldown_seconds' => max(0, (int) env('GED_INVITATION_COOLDOWN_SECONDS', 60)),
     ],
 

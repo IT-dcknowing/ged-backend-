@@ -29,7 +29,10 @@ class RoleService
         'nominatif' => 'Accès nominatifs uniquement',
     ];
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly AdminAuthority $authority,
+    ) {}
 
     /**
      * @param  array{key?: string|null, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
@@ -177,6 +180,11 @@ class RoleService
                 'user' => 'Vous ne pouvez pas modifier vos propres habilitations.',
             ]);
         }
+
+        // Audit de sécurité (09/12/2026) : un compte délégué n'accorde que des droits qu'il détient,
+        // et seulement à un compte qui n'en a pas plus que lui.
+        $this->authority->ensureCanManage($actor, $user);
+        $this->authority->ensureCanGrant($actor, $this->companyPermissions($permissions));
 
         $before = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
         // Droits du groupe dans l'organisation du compte (adaptés par son Administrateur, 02/12/2026).

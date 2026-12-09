@@ -2,6 +2,7 @@
 
 namespace App\Services\Documents\Processing;
 
+use Smalot\PdfParser\Config as PdfConfig;
 use Smalot\PdfParser\Parser;
 use Throwable;
 
@@ -77,7 +78,13 @@ class TextExtractor
         $text = '';
 
         try {
-            $text = (new Parser)->parseContent($content)->getText();
+            // Audit de sécurité (09/12/2026) : un flux compressé malveillant (« bombe ») ne
+            // peut pas épuiser la mémoire ; l'imbrication des objets est aussi bornée.
+            $config = new PdfConfig;
+            $config->setDecodeMemoryLimit(max(1, (int) config('processing.pdf_decode_memory_limit', 64 * 1024 * 1024)));
+            $config->setMaxNestingDepth(min($config->getMaxNestingDepth(), 512));
+            $config->setRetainImageContent(false);
+            $text = (new Parser([], $config))->parseContent($content)->getText();
         } catch (Throwable $e) {
             // PDF illisible pour l'analyseur (chiffré, non standard) : tentative par l'OCR.
             report($e);

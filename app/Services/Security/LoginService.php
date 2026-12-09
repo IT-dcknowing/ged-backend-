@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -98,9 +99,16 @@ class LoginService
         return $user;
     }
 
+    /**
+     * Empreinte calculée une seule fois puis gardée en cache (même algorithme et même coût
+     * que les vrais mots de passe) : une adresse inconnue ne coûte pas un hachage de plus,
+     * donc le temps de réponse ne révèle pas si le compte existe.
+     */
     private function dummyHash(): string
     {
-        return $this->dummyHash ??= Hash::make(Str::random(40));
+        $key = 'auth:dummy-hash:'.config('hashing.driver', 'bcrypt').':'.config('hashing.bcrypt.rounds', 12);
+
+        return $this->dummyHash ??= Cache::rememberForever($key, fn () => Hash::make(Str::random(40)));
     }
 
     private function lockedMessage(CarbonInterface $until): string

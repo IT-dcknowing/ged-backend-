@@ -7,6 +7,7 @@ use App\Enums\RoleName;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Rules\StrongPassword;
+use App\Services\Security\AdminAuthority;
 use App\Services\Security\CompanyRoleService;
 use App\Services\Security\LoginLockoutService;
 use App\Services\Security\PasswordService;
@@ -125,6 +126,9 @@ class RoleController extends Controller
         $actor = $request->user();
         abort_if($actor->company === null || RoleName::tryFrom($role->name)?->isPlatformRole(), 404);
         $data = $request->validate(['permissions' => ['present', 'array'], 'permissions.*' => ['string']]);
+        // Audit de sécurité (09/12/2026) : un compte délégué n'ajoute à un groupe que des droits qu'il détient.
+        $current = $this->companyRoles->override((int) $actor->company_id, $role) ?? $role->permissions->pluck('name')->all();
+        app(AdminAuthority::class)->ensureCanGrant($actor, array_values(array_diff($data['permissions'], $current)));
 
         $this->companyRoles->customize($actor->company, $role, $data['permissions'], $actor);
 
@@ -204,7 +208,7 @@ class RoleController extends Controller
             ['key' => 'password_complexity', 'label' => 'Composition', 'value' => 'Au moins une majuscule, une minuscule et un chiffre'],
             ['key' => 'password_history', 'label' => 'Réutilisation', 'value' => 'Refus du mot de passe actuel et des '.(PasswordService::HISTORY_DEPTH - 1).' précédents'],
             ['key' => 'first_login', 'label' => 'Première connexion', 'value' => 'Changement obligatoire du mot de passe temporaire'],
-            ['key' => 'lockout', 'label' => 'Verrouillage', 'value' => LoginLockoutService::MAX_ATTEMPTS.' échecs consécutifs : compte verrouillé '.LoginLockoutService::LOCK_MINUTES.' minutes'],
+            ['key' => 'lockout', 'label' => 'Verrouillage', 'value' => LoginLockoutService::MAX_ATTEMPTS.' échecs consécutifs depuis un même poste ('.LoginLockoutService::GLOBAL_MAX_ATTEMPTS.' tous postes confondus) : connexion bloquée '.LoginLockoutService::LOCK_MINUTES.' minutes'],
             ['key' => 'session', 'label' => 'Session', 'value' => 'Fermée après '.config('session.lifetime').' minutes d\'inactivité'],
             ['key' => 'reset', 'label' => 'Mot de passe oublié', 'value' => 'Lien par e-mail, valable une heure, utilisable une seule fois'],
         ]]);

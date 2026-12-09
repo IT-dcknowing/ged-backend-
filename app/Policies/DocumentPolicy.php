@@ -15,6 +15,9 @@ use App\Support\AccessCache;
  * - Télécharger : documents.download en plus.
  * - Déposer : documents.upload ; déplacer et ajouter une version : documents.edit.
  * - Compte de la plateforme : aucun accès au contenu (D4).
+ * - Audit de sécurité (09/12/2026) : partager, modifier, ajouter une version, déplacer, supprimer
+ *   ou restaurer demande un droit d'écriture sur le dossier ; un accès en consultation seule ne
+ *   permet que de lire (et de télécharger avec documents.download).
  */
 class DocumentPolicy
 {
@@ -41,12 +44,20 @@ class DocumentPolicy
     }
 
     /**
-     * Partager un document avec des collaborateurs : document du périmètre, avec le droit de
-     * déposer ou de modifier des documents.
+     * Dossier du document ouvert en écriture au compte (pas un accès en consultation seule).
+     */
+    private function writable(User $user, Document $document): bool
+    {
+        return $this->inPerimeter($user, $document) && AccessCache::canWrite($user, (int) $document->folder_id);
+    }
+
+    /**
+     * Partager un document avec des collaborateurs : document du périmètre ouvert en écriture, avec
+     * le droit de déposer ou de modifier des documents.
      */
     public function share(User $user, Document $document): bool
     {
-        return $this->inPerimeter($user, $document)
+        return $this->writable($user, $document)
             && ($user->checkPermissionTo(PermissionName::DocumentsUpload->value) || $user->checkPermissionTo(PermissionName::DocumentsEdit->value));
     }
 
@@ -62,7 +73,7 @@ class DocumentPolicy
 
     public function move(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->inPerimeter($user, $document)
+        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->writable($user, $document)
             && $this->unlocked($user, $document);
     }
 
@@ -81,7 +92,7 @@ class DocumentPolicy
      */
     public function updateMetadata(User $user, Document $document): bool
     {
-        if (! $this->inPerimeter($user, $document)) {
+        if (! $this->writable($user, $document)) {
             return false;
         }
 
@@ -106,7 +117,7 @@ class DocumentPolicy
      */
     public function addVersion(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->inPerimeter($user, $document);
+        return $user->checkPermissionTo(PermissionName::DocumentsEdit->value) && $this->writable($user, $document);
     }
 
     /**
@@ -149,7 +160,7 @@ class DocumentPolicy
      */
     public function delete(User $user, Document $document): bool
     {
-        return $user->checkPermissionTo(PermissionName::DocumentsDelete->value) && $this->inPerimeter($user, $document)
+        return $user->checkPermissionTo(PermissionName::DocumentsDelete->value) && $this->writable($user, $document)
             && $this->unlocked($user, $document);
     }
 

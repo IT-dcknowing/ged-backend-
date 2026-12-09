@@ -109,6 +109,8 @@ class BulkDocumentService
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier introuvable.'];
             } elseif ($version->scan_status === ScanResult::INFECTED) {
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier bloqué : un virus a été détecté.'];
+            } elseif (ScanResult::withheld($version->scan_status)) {
+                $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier en attente de vérification par l\'antivirus.'];
             } else {
                 $included->push($document);
             }
