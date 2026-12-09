@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Déconnexion après inactivité (règle E1, 30 minutes par défaut : SESSION_LIFETIME).
+ * Déconnexion après inactivité (règle E1, 60 minutes par défaut : SESSION_LIFETIME).
  *
  * La durée de vie de la session repart à chaque requête ; or l'interface interroge le serveur
  * toutes les minutes (notifications, pastilles du menu). Sans ce contrôle, un onglet resté ouvert

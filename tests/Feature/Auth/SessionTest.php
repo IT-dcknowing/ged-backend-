@@ -23,23 +23,23 @@ class SessionTest extends TestCase
         $this->setUpAuth();
     }
 
-    public function test_e1_sessions_expire_after_30_minutes_of_inactivity(): void
+    public function test_e1_sessions_expire_after_60_minutes_of_inactivity(): void
     {
-        $this->assertSame(30, config('session.lifetime'));
+        $this->assertSame(60, config('session.lifetime'));
         $this->assertFalse((bool) config('session.expire_on_close'));
 
         $user = $this->makeUser();
         $handler = new DatabaseSessionHandler(DB::connection(), 'sessions', config('session.lifetime'), $this->app);
 
         DB::table('sessions')->insert([
-            ['id' => 'active-29-min', 'user_id' => $user->id, 'payload' => base64_encode('donnees'),
-                'last_activity' => now()->subMinutes(29)->getTimestamp(), 'ip_address' => null, 'user_agent' => null],
-            ['id' => 'idle-31-min', 'user_id' => $user->id, 'payload' => base64_encode('donnees'),
-                'last_activity' => now()->subMinutes(31)->getTimestamp(), 'ip_address' => null, 'user_agent' => null],
+            ['id' => 'active-59-min', 'user_id' => $user->id, 'payload' => base64_encode('donnees'),
+                'last_activity' => now()->subMinutes(59)->getTimestamp(), 'ip_address' => null, 'user_agent' => null],
+            ['id' => 'idle-61-min', 'user_id' => $user->id, 'payload' => base64_encode('donnees'),
+                'last_activity' => now()->subMinutes(61)->getTimestamp(), 'ip_address' => null, 'user_agent' => null],
         ]);
 
-        $this->assertSame('donnees', $handler->read('active-29-min'));
-        $this->assertSame('', $handler->read('idle-31-min'));
+        $this->assertSame('donnees', $handler->read('active-59-min'));
+        $this->assertSame('', $handler->read('idle-61-min'));
     }
 
     public function test_e1_automatic_refreshes_do_not_keep_an_idle_session_alive(): void
@@ -51,14 +51,14 @@ class SessionTest extends TestCase
         $this->travel(20)->minutes();
         $this->nextRequest();
         $this->getJson('/api/v1/notifications', ['X-GED-Background' => '1'])->assertOk();
-        $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.session_idle_minutes', 30);
+        $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.session_idle_minutes', 60);
 
-        // Une action de l'utilisateur relance le délai : 25 minutes plus tard, la session est ouverte.
-        $this->travel(25)->minutes();
+        // Une action de l'utilisateur relance le délai : 55 minutes plus tard, la session est ouverte.
+        $this->travel(55)->minutes();
         $this->nextRequest();
         $this->getJson('/api/v1/notifications', ['X-GED-Background' => '1'])->assertOk();
 
-        // 31 minutes sans action de l'utilisateur : session fermée, même avec des rafraîchissements.
+        // 61 minutes sans action de l'utilisateur : session fermée, même avec des rafraîchissements.
         $this->travel(6)->minutes();
         $this->nextRequest();
         $this->getJson('/api/v1/explorer/tree?space=client')->assertUnauthorized()->assertJsonPath('code', 'SESSION_EXPIRED');
@@ -68,7 +68,7 @@ class SessionTest extends TestCase
 
         // Déconnexion envoyée par l'interface au terme du délai : acceptée, sans refus.
         $this->attemptLogin('a.kone@exemple.test')->assertOk();
-        $this->travel(31)->minutes();
+        $this->travel(61)->minutes();
         $this->nextRequest();
         $this->postJson('/api/v1/auth/logout')->assertNoContent();
         $this->assertGuest('web');

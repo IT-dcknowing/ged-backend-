@@ -25,7 +25,7 @@
     <tr>
         <td align="center" style="padding:28px 0;">
             <table role="presentation" class="card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; background-color:#ffffff; border:1px solid #e7dcc0; border-radius:14px; overflow:hidden; font-family:Arial, Helvetica, sans-serif; color:#26231c;">
-                {{-- En-tête : logo de l'organisation, sinon le nom de la GED. --}}
+                {{-- En-tête : logo de l'organisation, sinon le logo officiel de la GED. --}}
                 <tr>
                     <td class="gutter" style="background-color:#1a1a1a; padding:22px 32px; border-bottom:3px solid #c9a227;">
                         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -33,6 +33,10 @@
                                 @if ($logo)
                                     <td width="64" valign="middle" style="padding-right:14px;">
                                         <img src="{{ $message->embedData($logo['data'], $logo['name'], $logo['mime']) }}" alt="" width="56" style="display:block; width:56px; max-width:56px; height:auto; background-color:#ffffff; border-radius:8px; padding:4px;">
+                                    </td>
+                                @elseif ($appLogo)
+                                    <td width="64" valign="middle" style="padding-right:14px;">
+                                        <img src="{{ $message->embedData($appLogo['data'], $appLogo['name'], $appLogo['mime']) }}" alt="GED" width="56" style="display:block; width:56px; max-width:56px; height:auto; border-radius:12px;">
                                     </td>
                                 @endif
                                 <td valign="middle" style="font-size:19px; font-weight:bold; color:#e7c65a; letter-spacing:0.3px;">

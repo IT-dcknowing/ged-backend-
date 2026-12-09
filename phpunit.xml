@@ -33,8 +33,8 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
-        <!-- Règle E1 testée à sa valeur de référence (30 min), quel que soit le .env local. -->
-        <env name="SESSION_LIFETIME" value="30"/>
+        <!-- Règle E1 testée à sa valeur de référence (60 min), quel que soit le .env local. -->
+        <env name="SESSION_LIFETIME" value="60"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

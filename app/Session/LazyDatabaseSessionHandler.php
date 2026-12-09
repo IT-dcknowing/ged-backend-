@@ -10,7 +10,7 @@ use Illuminate\Session\DatabaseSessionHandler;
  * Le gestionnaire de Laravel réécrit la ligne de session à la fin de CHAQUE requête, même quand
  * rien n'a changé : une écriture (et une synchronisation disque) par clic. Ici, la ligne n'est
  * réécrite que si le contenu de la session a changé, ou si sa dernière activité date de plus d'une
- * minute (la durée de vie de 30 minutes et le décompte des sessions ouvertes restent exacts à la
+ * minute (la durée de vie de 60 minutes et le décompte des sessions ouvertes restent exacts à la
  * minute près).
  */
 class LazyDatabaseSessionHandler extends DatabaseSessionHandler

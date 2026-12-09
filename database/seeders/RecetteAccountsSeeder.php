@@ -194,7 +194,7 @@ class RecetteAccountsSeeder extends Seeder
             'company_id' => $companyId,
             'is_active' => true,
         ]);
-        $user->forceFill(['must_change_password' => false, 'password_changed_at' => now()])->save();
+        $user->forceFill(['must_change_password' => false, 'password_changed_at' => now(), 'temporary_password_expires_at' => null])->save();
         $user->syncRoles([$role->value]);
         $passwords->recordCurrent($user);
         DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();

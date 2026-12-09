@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Performance;
 
+use App\Http\Middleware\SingleTransactionWrites;
 use App\Session\LazyDatabaseSessionHandler;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -17,7 +20,7 @@ class LazySessionHandlerTest extends TestCase
 
     private function handler(): LazyDatabaseSessionHandler
     {
-        return new LazyDatabaseSessionHandler(DB::connection(), 'sessions', 30, $this->app);
+        return new LazyDatabaseSessionHandler(DB::connection(), 'sessions', 60, $this->app);
     }
 
     private function writes(callable $callback): int
@@ -29,7 +32,7 @@ class LazySessionHandlerTest extends TestCase
             }
         });
         $callback();
-        DB::getEventDispatcher()->forget(\Illuminate\Database\Events\QueryExecuted::class);
+        DB::getEventDispatcher()->forget(QueryExecuted::class);
 
         return $count;
     }
@@ -71,9 +74,9 @@ class LazySessionHandlerTest extends TestCase
         $handler->destroy('xyz');
         $this->assertSame(0, DB::table('sessions')->where('id', 'xyz')->count());
 
-        // Session expirée (plus de 30 minutes) : lue vide.
+        // Session expirée (plus de 60 minutes) : lue vide.
         $handler->write('old', 'ancien');
-        $this->travel(31)->minutes();
+        $this->travel(61)->minutes();
         $this->assertSame('', $this->handler()->read('old'));
     }
 
@@ -92,8 +95,8 @@ class LazySessionHandlerTest extends TestCase
     {
         foreach (['api.v1.documents.store', 'api.v1.documents.update', 'api.v1.auth.login'] as $name) {
             $this->assertContains(
-                \App\Http\Middleware\SingleTransactionWrites::class,
-                app('router')->gatherRouteMiddleware(\Illuminate\Support\Facades\Route::getRoutes()->getByName($name)),
+                SingleTransactionWrites::class,
+                app('router')->gatherRouteMiddleware(Route::getRoutes()->getByName($name)),
                 $name,
             );
         }

@@ -73,7 +73,21 @@ class AccountCredentialsNotification extends Notification
                 'loginUrl' => $this->loginUrl(),
                 'identity' => $company?->identityLines() ?? [],
                 'logo' => $this->logo($company?->logo_path),
+                // Logo officiel de la GED (09/12/2026), affiché quand l'organisation n'a pas de logo.
+                'appLogo' => self::appLogo(),
             ]);
+    }
+
+    /**
+     * Icône officielle de la GED (resources/brand), intégrée au message.
+     *
+     * @return array{data: string, name: string, mime: string}|null
+     */
+    private static function appLogo(): ?array
+    {
+        $path = resource_path('brand/ged-icon-96.png');
+
+        return is_file($path) ? ['data' => (string) file_get_contents($path), 'name' => 'ged.png', 'mime' => 'image/png'] : null;
     }
 
     /**

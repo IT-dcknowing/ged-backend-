@@ -32,8 +32,8 @@ return [
     |
     */
 
-    // GED : 30 minutes d'inactivité (règle E1). La durée repart à chaque requête.
-    'lifetime' => (int) env('SESSION_LIFETIME', 30),
+    // GED : 60 minutes d'inactivité (règle E1, portée de 30 à 60 le 09/12/2026). La durée repart à chaque action.
+    'lifetime' => (int) env('SESSION_LIFETIME', 60),
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 
