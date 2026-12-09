@@ -91,7 +91,7 @@ DB_USERNAME=utilisateur_ged
 DB_PASSWORD=...
 
 SESSION_DRIVER=database
-SESSION_LIFETIME=30
+SESSION_LIFETIME=60
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=DOMAINE,www.DOMAINE
 FRONTEND_URL=https://DOMAINE
@@ -233,6 +233,7 @@ php artisan ged:diagnostic
 - **Moteur de recherche (08/12/2026)** : aucune migration. Une fois après `git pull`, lancer `php artisan ged:search-reindex` : l'index de recherche des documents déjà déposés est reconstruit à partir du texte déjà extrait (débuts de mots : « fact » trouve « facture »), sans relire les fichiers. Les nouveaux dépôts sont indexés automatiquement par la file (`queue:work` ou la tâche planifiée) : sans file active, leur contenu reste « en attente » et n'est trouvable que par le nom, l'emplacement et les métadonnées.
 - **Invitations des comptes (08/12/2026)** : une migration (`php artisan migrate --force`, ajout de colonnes seulement). Dans le `.env` du serveur, renseigner la messagerie SMTP de la boîte d'envoi (cPanel LWS, « Comptes de messagerie » > « Connecter les appareils ») : `MAIL_MAILER=smtp`, `MAIL_SCHEME=smtps`, `MAIL_HOST`, `MAIL_PORT=465`, `MAIL_USERNAME` (adresse complète), `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` (la même adresse que `MAIL_USERNAME`), `MAIL_FROM_NAME="GED DC-KNOWING"`, puis `php artisan optimize`. Facultatif : `MAIL_TIMEOUT` (15 s), `GED_TEMP_PASSWORD_TTL_HOURS` (24 h), `GED_INVITATION_COOLDOWN_SECONDS` (60 s). Avec `MAIL_MAILER=log`, aucune invitation n'est envoyée (état « non envoyée », cause « messagerie non configurée »). Vérifier l'envoi en créant un compte de test sur une vraie adresse, puis en le désactivant.
 - **Mon profil, invitations et fluidité (08/12/2026)** : une migration (`php artisan migrate --force`, ajout des colonnes `photo_path`, `phone`, `job_title` aux comptes, sans perte de données), puis `php artisan optimize`. Les photos de profil sont rangées dans `storage/app/private/photos` (inclus dans la sauvegarde de `storage`). L'invitation part juste après la réponse, dans le même processus PHP : aucune file d'attente ni tâche cron supplémentaire. Facultatif : `MAIL_SOURCE_IP` (par défaut `0.0.0.0`, connexion SMTP en IPv4 ; laisser vide pour le choix automatique du système).
+- **Logo, session d'une heure et valideurs choisis (09/12/2026)** : une migration (`php artisan migrate --force`, ajout de la colonne `designated_validators` aux documents, sans perte de données). Dans le `.env` du serveur : `SESSION_LIFETIME=60` (déconnexion après une heure d'inactivité), puis `php artisan optimize`. Le logo est livré avec l'interface (`public/brand`) et l'e-mail d'invitation (`resources/brand`) : rien à configurer.
 
 ## Sauvegardes
 

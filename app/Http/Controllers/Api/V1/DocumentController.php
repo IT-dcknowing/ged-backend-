@@ -10,12 +10,15 @@ use App\Models\Document;
 use App\Models\DocumentShare;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
+use App\Models\User;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
 use App\Services\Documents\Processing\ScanResult;
 use App\Services\Organisation\DocumentService;
 use App\Services\Organisation\DocumentShareService;
 use App\Services\Organisation\DocumentStorageService;
+use App\Services\Organisation\DocumentValidationService;
 use App\Services\Security\AuditLogger;
+use App\Support\AccessCache;
 use App\Support\FileFormats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +28,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Documents de l'Explorateur (lot 3.2) : dépôt guidé, fiche, visionneuse, téléchargement, déplacement,
@@ -36,6 +40,7 @@ class DocumentController extends Controller
         private readonly DocumentService $documents,
         private readonly DocumentStorageService $storage,
         private readonly DocumentShareService $shares,
+        private readonly DocumentValidationService $validation,
     ) {}
 
     /**
@@ -63,7 +68,11 @@ class DocumentController extends Controller
             'share_with' => ['nullable', 'array', 'max:'.DocumentShare::MAX_RECIPIENTS],
             'share_with.*' => ['integer', 'distinct',
                 Rule::exists('users', 'id')->where('company_id', $request->user()->company_id)->where('is_active', true)],
+            // Valideurs choisis (09/12/2026, facultatif) : contrôlés ensuite pour le dossier de destination.
+            'validators' => ['nullable', 'array', 'max:'.DocumentValidationService::MAX_DESIGNATED],
+            'validators.*' => ['integer', 'distinct'],
         ], [
+            'validators.max' => DocumentValidationService::MAX_DESIGNATED.' valideurs au plus.',
             'share_with.max' => 'Vingt destinataires au plus.',
             'share_with.*.exists' => 'Destinataire inconnu ou hors de votre organisation.',
             'client_id.required_if' => 'Choisissez le client.',
@@ -86,6 +95,28 @@ class DocumentController extends Controller
             'folder_id' => $folder->id,
             'message' => count($documents).' document(s) déposé(s).',
         ], 201);
+    }
+
+    /**
+     * Valideurs possibles d'un document déposé dans ce dossier (09/12/2026) : comptes qui ont le
+     * droit de valider et accès au dossier, sauf le déposant.
+     */
+    public function validators(Request $request): JsonResponse
+    {
+        Gate::authorize('create', Document::class);
+        $data = $request->validate(['folder_id' => ['required', 'integer']]);
+        $user = $request->user();
+
+        $folder = Folder::query()->find($data['folder_id']);
+        if ($folder === null || ! isset(AccessCache::accessibleFolderIds($user)[(int) $folder->id])) {
+            throw new NotFoundHttpException('Dossier introuvable.');
+        }
+
+        return response()->json([
+            'data' => $this->validation->eligibleFor($folder, $user)->load(['roles', 'department'])
+                ->map(fn (User $u) => DocumentShareController::person($u))->values()->all(),
+            'max' => DocumentValidationService::MAX_DESIGNATED,
+        ]);
     }
 
     public function show(Document $document): DocumentResource

@@ -26,6 +26,12 @@ class ValidationCircuitStep extends Model
     /** Repli : comptes qui voient toute l'organisation et valident (Direction). */
     public const DIRECTION = 'direction';
 
+    /**
+     * Valideurs choisis par le déposant (09/12/2026) : remplace la première étape du circuit ; l'un
+     * d'eux suffit. Jamais proposé dans les circuits (choix fait au dépôt).
+     */
+    public const DESIGNATED = 'designated';
+
     public const TYPES = [self::PERIMETER, self::DEPARTMENT_MANAGER, self::ROLE];
 
     public const TYPE_LABELS = [
@@ -33,6 +39,7 @@ class ValidationCircuitStep extends Model
         self::DEPARTMENT_MANAGER => 'Responsable du département du document',
         self::ROLE => 'Un rôle',
         self::DIRECTION => 'Direction',
+        self::DESIGNATED => 'Valideurs désignés',
     ];
 
     /**

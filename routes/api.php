@@ -172,6 +172,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             // Partage nominatif (série 2, point 6.1), déclaré avant /documents/{document}.
             Route::get('/documents/shared', [DocumentShareController::class, 'sharedWithMe'])->name('documents.shared');
             Route::get('/documents/share-recipients', [DocumentShareController::class, 'recipients'])->name('documents.share-recipients');
+            Route::get('/documents/validators', [DocumentController::class, 'validators'])->name('documents.validators');
             Route::get('/documents/{document}/shares', [DocumentShareController::class, 'index'])->name('documents.shares.index');
             Route::post('/documents/{document}/shares', [DocumentShareController::class, 'store'])->name('documents.shares.store');
             Route::delete('/documents/{document}/shares/{user}', [DocumentShareController::class, 'destroy'])->whereNumber('user')->name('documents.shares.destroy');

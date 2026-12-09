@@ -114,6 +114,11 @@ class DocumentService
         }
         $maxBytes = $this->settings->maxBytes((int) $folder->company_id);
 
+        // Valideurs choisis par le déposant (09/12/2026) : contrôlés avant tout enregistrement.
+        $designated = $type->requires_validation
+            ? $this->validation->checkDesignated($folder, $actor, $data['validators'] ?? [])
+            : [];
+
         // Tous les fichiers sont contrôlés avant d'en enregistrer un seul.
         $scans = [];
 
@@ -140,7 +145,7 @@ class DocumentService
             $stored['scan_status'] = $scans[spl_object_id($file)] ?? ScanResult::NOT_SCANNED;
 
             try {
-                $documents[] = DB::transaction(function () use ($folder, $type, $data, $label, $stored, $owner, $actor) {
+                $documents[] = DB::transaction(function () use ($folder, $type, $data, $label, $stored, $owner, $actor, $designated) {
                     $name = $this->uniqueName($folder, $this->naming->name(
                         $data['document_date'], $owner, $type->code, $data['tiers'] ?? null, $label, $stored['extension'],
                     ));
@@ -161,6 +166,7 @@ class DocumentService
                         'submitted_at' => $status === Document::STATUS_PENDING ? now() : null,
                         'versions_count' => 1,
                         'depositor_id' => $actor->id,
+                        'designated_validators' => $designated !== [] ? $designated : null,
                     ]);
 
                     $version = DocumentVersion::create($stored + [
@@ -187,7 +193,7 @@ class DocumentService
                         'type' => $type->code,
                         'size_bytes' => $stored['size_bytes'],
                         'status' => Document::STATUS_LABELS[$status],
-                    ], actor: $actor);
+                    ] + ($designated !== [] ? ['validators' => $designated] : []), actor: $actor);
 
                     return $document;
                 });

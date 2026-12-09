@@ -7,6 +7,7 @@ use App\Enums\PermissionName;
 use App\Models\Document;
 use App\Models\DocumentDecision;
 use App\Models\DocumentType;
+use App\Models\Folder;
 use App\Models\User;
 use App\Models\ValidationCircuitStep;
 use App\Services\Security\AuditLogger;
@@ -31,6 +32,10 @@ use Illuminate\Validation\ValidationException;
  *   (et tracée) ; une étape sans valideur revient à la Direction. Un circuit entièrement passé
  *   demande quand même une validation de la Direction.
  * - Une nouvelle version d'un document du circuit le soumet de nouveau (RG-09).
+ * - Valideurs choisis au dépôt (09/12/2026, facultatif) : ils remplacent la première étape du
+ *   circuit et l'un d'eux suffit ; les étapes suivantes restent. Seuls des comptes qui peuvent
+ *   valider le document (droit de valider, dossier dans leur périmètre, pas le déposant) sont
+ *   acceptés ; s'ils ne le peuvent plus à la soumission, la Direction prend le relais.
  * - Aucune soumission sans valideur (07/12/2026) : si personne d'autre que le déposant ne peut
  *   valider, la soumission est refusée au lieu de laisser le document bloqué « En attente ». Les
  *   documents bloqués en cours de circuit (valideur désactivé, rôle retiré...) sont signalés aux
@@ -39,6 +44,9 @@ use Illuminate\Validation\ValidationException;
 class DocumentValidationService
 {
     public const REASON_MIN = 10;
+
+    /** Valideurs choisis au dépôt : nombre maximal. */
+    public const MAX_DESIGNATED = 10;
 
     public const NO_APPROVER = "Aucun valideur disponible : personne d'autre que le déposant ne peut valider ce document. "
         .'Un administrateur doit créer un compte Directeur ou Responsable de département, ou donner le droit de valider à un rôle.';
@@ -75,6 +83,7 @@ class DocumentValidationService
         return match ($document->validation_step_type ?? ValidationCircuitStep::PERIMETER) {
             ValidationCircuitStep::ROLE => $document->validation_step_role !== null && $user->hasRole($document->validation_step_role),
             ValidationCircuitStep::DIRECTION => $user->hasCompanyWideScope(),
+            ValidationCircuitStep::DESIGNATED => in_array((int) $user->id, array_map('intval', $document->designated_validators ?? []), true),
             ValidationCircuitStep::DEPARTMENT_MANAGER => self::inUserDepartment($user, $document),
             default => $user->hasCompanyWideScope() || self::inUserDepartment($user, $document),
         };
@@ -122,6 +131,56 @@ class DocumentValidationService
     }
 
     /**
+     * Comptes que le déposant peut désigner comme valideurs d'un document déposé dans ce dossier :
+     * actifs, de l'organisation, avec le droit de valider, dossier dans leur périmètre, sauf lui-même.
+     *
+     * @return Collection<int, User>
+     */
+    public function eligibleFor(Folder $folder, User $actor): Collection
+    {
+        return $this->candidates((int) $folder->company_id)
+            ->reject(fn (User $user) => $user->is($actor))
+            ->filter(fn (User $user) => isset(AccessCache::accessibleFolderIds($user)[(int) $folder->id]))
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+    }
+
+    /**
+     * Contrôle des valideurs choisis au dépôt : chacun doit pouvoir valider un document de ce dossier.
+     *
+     * @param  list<int>  $ids
+     * @return list<int>
+     */
+    public function checkDesignated(Folder $folder, User $actor, array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        if (count($ids) > self::MAX_DESIGNATED) {
+            throw ValidationException::withMessages(['validators' => self::MAX_DESIGNATED.' valideurs au plus.']);
+        }
+
+        if (in_array((int) $actor->id, $ids, true)) {
+            throw ValidationException::withMessages(['validators' => 'Personne ne valide son propre dépôt : retirez-vous de la liste des valideurs.']);
+        }
+
+        $eligible = $this->eligibleFor($folder, $actor)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $refused = array_diff($ids, $eligible);
+
+        if ($refused !== []) {
+            $names = User::query()->whereIn('id', $refused)->where('company_id', $folder->company_id)->pluck('name')->implode(', ');
+
+            throw ValidationException::withMessages(['validators' => ($names !== '' ? $names.' ne peut' : 'Un des comptes choisis ne peut')
+                .' pas valider ce document (droit de valider ou accès au dossier manquant).']);
+        }
+
+        return $ids;
+    }
+
+    /**
      * Documents en attente que personne ne peut valider à l'étape en cours (déposant exclu) :
      * signalés aux administrateurs, qui doivent désigner un valideur.
      *
@@ -150,6 +209,13 @@ class DocumentValidationService
         $steps = $document->type?->effectiveCircuit()?->snapshot() ?: [[
             'label' => 'Validation', 'type' => ValidationCircuitStep::PERIMETER, 'role' => null,
         ]];
+
+        // Valideurs choisis au dépôt : ils remplacent la première étape (les suivantes restent).
+        $designated = array_map('intval', $document->designated_validators ?? []);
+        if ($designated !== []) {
+            $names = User::query()->whereIn('id', $designated)->orderBy('name')->pluck('name')->implode(', ');
+            $steps[0] = ['label' => 'Valideurs désignés : '.$names, 'type' => ValidationCircuitStep::DESIGNATED, 'role' => null];
+        }
 
         $document->forceFill([
             'status' => Document::STATUS_PENDING,

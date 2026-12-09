@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
     'amount', 'document_date', 'status', 'current_version_id', 'versions_count', 'depositor_id',
     'validator_id', 'submitted_at', 'decided_at', 'reject_reason',
     'validation_steps', 'validation_step', 'validation_step_type', 'validation_step_role',
+    'designated_validators',
 ])]
 class Document extends Model
 {
@@ -70,6 +71,7 @@ class Document extends Model
             'submitted_at' => 'datetime',
             'decided_at' => 'datetime',
             'validation_steps' => 'array',
+            'designated_validators' => 'array',
             'validation_step' => 'integer',
         ];
     }
@@ -234,6 +236,9 @@ class Document extends Model
                 ->orWhere(fn (Builder $role) => $role->where('documents.validation_step_type', ValidationCircuitStep::ROLE)
                     ->whereIn('documents.validation_step_role', $user->getRoleNames()->all()))
                 ->when($companyWide, fn (Builder $q) => $q->orWhere('documents.validation_step_type', ValidationCircuitStep::DIRECTION))
+                // Valideurs choisis au dépôt (09/12/2026) : seuls les comptes désignés.
+                ->orWhere(fn (Builder $designated) => $designated->where('documents.validation_step_type', ValidationCircuitStep::DESIGNATED)
+                    ->whereJsonContains('documents.designated_validators', (int) $user->id))
                 ->when($department !== null, fn (Builder $q) => $q->orWhere(fn (Builder $manager) => $manager
                     ->where('documents.validation_step_type', ValidationCircuitStep::DEPARTMENT_MANAGER)->where($department)));
         });
