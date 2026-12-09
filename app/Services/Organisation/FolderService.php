@@ -87,6 +87,9 @@ class FolderService
         }
 
         $folder = $this->folders($companyId)->where('parent_id', $services->id)->where('department_id', $department->id)->first();
+        // Audit de sécurité (09/12/2026) : le nom devient un élément du chemin ; une barre oblique
+        // y créerait un faux sous-dossier (« RH/Paie » = dossier « Paie » du service RH).
+        $name = self::pathSegment($department->name);
 
         if ($folder === null) {
             return $this->store([
@@ -95,9 +98,9 @@ class FolderService
                 'parent_id' => $services->id,
                 'client_id' => null,
                 'department_id' => $department->id,
-                'name' => $department->name,
+                'name' => $name,
                 'code' => null,
-                'path' => $services->path.'/'.$department->name,
+                'path' => $services->path.'/'.$name,
                 'depth' => $services->depth + 1,
                 'level' => $services->level + 1,
                 'kind' => FolderKind::Category,
@@ -110,9 +113,9 @@ class FolderService
             ]);
         }
 
-        if ($folder->name !== $department->name) {
-            DB::transaction(function () use ($folder, $department) {
-                $folder->forceFill(['name' => $department->name])->save();
+        if ($folder->name !== $name) {
+            DB::transaction(function () use ($folder, $name) {
+                $folder->forceFill(['name' => $name])->save();
                 $this->rebuildPaths($folder);
             });
         }
@@ -562,6 +565,17 @@ class FolderService
         $folder->delete();
 
         $this->audit->log(AuditEvent::FolderDeleted, true, details: ['folder' => $reference], actor: $actor);
+    }
+
+    /**
+     * Nom utilisable comme élément de chemin : ni barre oblique, ni barre inverse, ni caractère
+     * de contrôle (même règle que la création d'un dossier).
+     */
+    public static function pathSegment(string $name): string
+    {
+        $clean = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', '', str_replace(['/', '\\'], '-', $name)));
+
+        return $clean === '' ? '-' : $clean;
     }
 
     public function clientFolderName(Client $client): string

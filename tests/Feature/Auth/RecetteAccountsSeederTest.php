@@ -81,6 +81,7 @@ class RecetteAccountsSeederTest extends TestCase
     public function test_online_command_uses_random_passwords_and_new_ones_on_each_run(): void
     {
         $this->app['env'] = 'production';
+        config(['app.recette_accounts_allowed' => true]);
         $first = $this->runOnlineCommand();
         $second = $this->runOnlineCommand();
         $this->app['env'] = 'testing';
@@ -99,9 +100,21 @@ class RecetteAccountsSeederTest extends TestCase
         $this->attemptLogin(RecetteAccountsSeeder::PLATFORM[0], $second[RecetteAccountsSeeder::PLATFORM[0]])->assertOk();
     }
 
+    public function test_online_command_is_refused_in_production_unless_explicitly_allowed(): void
+    {
+        $this->app['env'] = 'production';
+
+        $this->artisan('ged:recette-comptes', ['--force' => true])->assertFailed();
+        $this->assertSame(0, User::query()->withoutGlobalScopes()->where('email', 'like', '%@'.RecetteAccountsSeeder::DOMAIN)->count());
+
+        config(['app.recette_accounts_allowed' => true]);
+        $this->assertNotSame([], $this->runOnlineCommand());
+    }
+
     public function test_online_command_changes_nothing_without_confirmation(): void
     {
         $this->app['env'] = 'production';
+        config(['app.recette_accounts_allowed' => true]);
 
         $this->artisan('ged:recette-comptes')
             ->expectsConfirmation('Créer ou remettre à zéro ces comptes ?', 'no')

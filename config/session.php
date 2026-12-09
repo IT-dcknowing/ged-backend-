@@ -170,7 +170,9 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    // Audit de sécurité (09/12/2026) : en production, cookie de session envoyé en HTTPS seulement,
+    // même si SESSION_SECURE_COOKIE a été oublié. Ailleurs : automatique selon la requête.
+    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production' ? true : null),
 
     /*
     |--------------------------------------------------------------------------

@@ -31,6 +31,16 @@ class RecetteAccounts extends Command
 
     public function handle(AuditLogger $audit): int
     {
+        // Audit de sécurité (09/12/2026) : 15 comptes, dont un Super Administrateur, ne doivent pas
+        // pouvoir apparaître par erreur sur une plateforme de production.
+        if ($this->laravel->isProduction() && ! config('app.recette_accounts_allowed')) {
+            $this->components->error('Commande refusée en production (APP_ENV=production) : aucun compte créé.');
+            $this->line('  Sur un serveur qui sert uniquement aux tests, ajoutez GED_RECETTE_ACCOUNTS_ALLOWED=true au .env,');
+            $this->line('  lancez « php artisan config:clear », puis relancez la commande.');
+
+            return self::FAILURE;
+        }
+
         $this->components->warn('Serveur de TEST uniquement : ne lancez pas cette commande sur une plateforme utilisée par de vrais clients.');
         $this->line('  Comptes @'.RecetteAccountsSeeder::DOMAIN.' : 1 Super Administrateur de recette, 7 rôles dans le cabinet');
         $this->line('  DC-KNOWING (code DCK, créé s\'il n\'existe pas) et 7 rôles dans ENTREPRISE RECETTE (code '.RecetteAccountsSeeder::ENTERPRISE_CODE.').');

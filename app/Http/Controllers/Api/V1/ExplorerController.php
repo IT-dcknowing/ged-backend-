@@ -17,6 +17,7 @@ use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentReferentialService;
 use App\Services\Organisation\DocumentStorageService;
 use App\Services\Organisation\FolderService;
+use App\Support\AccessCache;
 use App\Support\DocumentTree;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,8 +45,12 @@ class ExplorerController extends Controller
         $this->denyPlatform($user);
 
         $clients = Client::query()->visibleTo($user)->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']);
+        // Audit de sécurité (09/12/2026) : le nombre n'est donné que pour un « À classer » dont
+        // le contenu est accessible ; sinon il révélerait l'activité d'un dossier fermé.
+        $accessible = AccessCache::accessibleFolderIds($user);
         $inbox = Folder::query()->whereIn('client_id', $clients->pluck('id'))->where('kind', FolderKind::Inbox)
-            ->withCount('documents')->pluck('documents_count', 'client_id');
+            ->withCount('documents')->get(['id', 'client_id'])
+            ->mapWithKeys(fn (Folder $f) => [$f->client_id => isset($accessible[$f->id]) ? (int) $f->documents_count : 0]);
         $years = Folder::query()->whereIn('client_id', $clients->pluck('id'))->where('model_key', DocumentTree::EXERCISE)
             ->get(['client_id', 'name'])->groupBy('client_id')
             ->map(fn ($rows) => $rows->map(fn (Folder $f) => (int) substr($f->name, 3))->sortDesc()->values());
@@ -87,12 +92,13 @@ class ExplorerController extends Controller
         $folders = $query->withCount('documents')->orderBy('depth')->orderBy('position')->orderBy('name')->get();
         $visibleIds = $folders->pluck('id')->flip();
         $canManage = $user->checkPermissionTo(PermissionName::FoldersCreate->value);
+        $accessible = AccessCache::accessibleFolderIds($user);
 
         return response()->json([
             'data' => $folders
                 // Un dossier dont le parent est masqué (restreint) n'est pas affiché.
                 ->filter(fn (Folder $f) => $f->parent_id === null || $visibleIds->has($f->parent_id))
-                ->map(fn (Folder $f) => $this->present($f, $canManage))
+                ->map(fn (Folder $f) => $this->present($f, $canManage, isset($accessible[$f->id])))
                 ->values(),
             'meta' => [
                 'max_level' => $data['space'] === 'cabinet' ? DocumentTree::CABINET_MAX_LEVEL : DocumentTree::CLIENT_MAX_LEVEL,
@@ -238,7 +244,7 @@ class ExplorerController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function present(Folder $folder, bool $canManage): array
+    private function present(Folder $folder, bool $canManage, bool $contentAccessible = true): array
     {
         $max = $this->folders->maxLevel($folder);
         $free = $folder->kind === FolderKind::Free;
@@ -256,7 +262,9 @@ class ExplorerController extends Controller
             'access_level' => $folder->access_level,
             'read_only' => $folder->is_read_only,
             'custom' => $free,
-            'documents_count' => (int) $folder->documents_count,
+            // Dossier affiché pour la seule navigation (parent d'un dossier ouvert nommément) :
+            // son nombre de documents n'est pas révélé (audit de sécurité du 09/12/2026).
+            'documents_count' => $contentAccessible ? (int) $folder->documents_count : 0,
             'accepts_documents' => $folder->acceptsDocuments() && ! $folder->is_read_only,
             'can' => [
                 'add_folder' => $canManage && $folder->kind !== FolderKind::Inbox && ! $folder->is_read_only && $folder->level < $max,

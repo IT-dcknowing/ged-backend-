@@ -30,7 +30,7 @@ class UpdateDepartmentRequest extends FormRequest
     {
         return [
             'code' => ['prohibited'],
-            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120', Rule::unique('departments', 'name')->where('company_id', $this->user()?->company_id)->ignore($this->route('department'))],
+            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120', 'not_regex:/[\/\\\\]/', 'not_regex:/[\x00-\x1F\x7F]/', Rule::unique('departments', 'name')->where('company_id', $this->user()?->company_id)->ignore($this->route('department'))],
             'manager_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }
@@ -43,6 +43,7 @@ class UpdateDepartmentRequest extends FormRequest
         return [
             'code.prohibited' => 'Le code d\'un département ne peut pas être modifié après sa création.',
             'name.unique' => 'Un département porte déjà ce nom.',
+            'name.not_regex' => 'Le nom ne peut contenir ni barre oblique (/ ou \\), ni caractère de contrôle.',
         ];
     }
 }

@@ -112,6 +112,27 @@ class RubricConfidentialityTest extends TestCase
         $this->assertNotContains('Direction', $this->rubrics($intern));
     }
 
+    public function test_a_folder_shown_only_for_navigation_does_not_reveal_its_document_count(): void
+    {
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
+        $intern = $this->makeUser(RoleName::Intern);
+        $finance = $this->rubric('fin');
+        $this->deposit($admin, 'FIN', $finance, 'Budget confidentiel')->assertCreated();
+        $sub = $this->actingAs($admin)->postJson('/api/v1/folders', ['parent_id' => $finance->id, 'name' => 'Notes partagées'])->assertCreated()->json('data.id');
+        $this->actingAs($admin)->postJson('/api/v1/admin/access-grants', [
+            'user_id' => $intern->id, 'type' => 'folder', 'target_id' => $sub, 'mode' => 'consultation',
+        ])->assertCreated();
+
+        $count = fn (User $user) => collect($this->actingAs($user)->getJson('/api/v1/explorer/tree?space=cabinet')->assertOk()->json('data'))
+            ->firstWhere('id', $finance->id)['documents_count'] ?? null;
+
+        // Audit de sécurité (09/12/2026) : la rubrique parente s'affiche pour atteindre le sous-dossier
+        // ouvert nommément, sans dire combien de documents elle contient.
+        $this->assertSame(1, $count($admin));
+        $this->newBrowser();
+        $this->assertSame(0, $count($intern));
+    }
+
     public function test_the_access_level_of_a_rubric_is_set_in_the_settings_and_journaled(): void
     {
         $ged = $this->makeUser(RoleName::GedManager);

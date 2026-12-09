@@ -101,6 +101,14 @@ class Diagnostic extends Command
         } catch (Throwable $e) {
             $this->check(false, 'Permissions dans la base', $e->getMessage());
         }
+        // Audit de sécurité (09/12/2026) : un nom de département avec « / » ou « \ » (créé avant
+        // l'interdiction) peut se confondre avec un sous-dossier d'un autre service.
+        try {
+            $slashed = DB::table('departments')->where(fn ($q) => $q->where('name', 'like', '%/%')->orWhere('name', 'like', '%\\\\%'))->pluck('name')->all();
+            $this->check($slashed === [], 'Noms de département sans barre oblique', count($slashed).' département(s) à renommer sans « / » ni « \\ » (Paramètres › Départements) : '.implode(', ', $slashed).'.', warning: true);
+        } catch (Throwable $e) {
+            $this->check(false, 'Noms de département', $e->getMessage(), warning: true);
+        }
         $origins = (array) config('cors.allowed_origins');
         $this->check($origins !== [], 'Origines autorisées (CORS) : '.($origins === [] ? 'aucune' : implode(', ', $origins)), 'Renseignez FRONTEND_URL (ou CORS_ALLOWED_ORIGINS) avec l\'adresse exacte de l\'interface, puis « php artisan config:clear ».', warning: true);
 

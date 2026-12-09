@@ -22,6 +22,12 @@ return [
     'platform_name' => env('GED_PLATFORM_NAME', 'GED'),
 
     /*
+    | Comptes de recette en ligne (ged:recette-comptes, audit de sécurité du 09/12/2026) : refusés
+    | quand APP_ENV=production, sauf autorisation explicite sur un serveur qui sert aux tests.
+    */
+    'recette_accounts_allowed' => (bool) env('GED_RECETTE_ACCOUNTS_ALLOWED', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

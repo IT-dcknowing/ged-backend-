@@ -12,6 +12,7 @@ use App\Models\Folder;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Organisation\DocumentReferentialService;
+use App\Services\Organisation\FolderService;
 use App\Support\DocumentTree;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -185,6 +186,23 @@ class EnterpriseOrganizationTest extends TestCase
 
         $this->actingAs($admin)->patchJson("/api/v1/departments/{$id}", ['name' => 'Systèmes d\'information'])->assertOk();
         $this->assertSame('CABINET/Services/Systèmes d\'information', $folder->fresh()->path);
+    }
+
+    public function test_a_service_name_cannot_pose_as_a_sub_folder_of_another_service(): void
+    {
+        $admin = $this->member(RoleName::CompanyAdmin);
+
+        // « Finance/Paie » donnerait le chemin du sous-dossier « Paie » du service Finance.
+        $this->actingAs($admin)->postJson('/api/v1/departments', ['code' => 'PAIE', 'name' => 'Finance/Paie'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['name' => 'barre oblique']);
+        $this->actingAs($admin)->patchJson("/api/v1/departments/{$this->department('FIN')->id}", ['name' => 'Achats\\Stocks'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['name' => 'barre oblique']);
+
+        // Service créé avant l'interdiction : son dossier n'utilise jamais la barre oblique.
+        $legacy = Department::withoutGlobalScopes()->create(['company_id' => $this->acme->id, 'code' => 'OLD', 'name' => 'Finance/Paie', 'is_active' => true]);
+        $folder = app(FolderService::class)->ensureServiceFolder($legacy);
+        $this->assertSame('Finance-Paie', $folder->name);
+        $this->assertStringEndsWith('/Services/Finance-Paie', $folder->path);
     }
 
     public function test_the_enterprise_dashboard_shows_services_instead_of_clients(): void

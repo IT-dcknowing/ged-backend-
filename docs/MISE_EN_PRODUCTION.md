@@ -209,6 +209,7 @@ php artisan ged:recette-comptes
 - Les mots de passe sont **aléatoires**, affichés une seule fois dans le terminal : à noter aussitôt. Les mots de passe connus du poste local (`db:seed --class=RecetteAccountsSeeder`) n'existent jamais en ligne.
 - Relancer la commande remet les comptes à zéro avec de nouveaux mots de passe (les anciens cessent de fonctionner). Chaque compte créé ou remis à zéro est inscrit au journal d'audit.
 - Confirmation demandée ; `--force` pour s'en passer.
+- Refusée quand `APP_ENV=production` (09/12/2026) : sur un serveur qui sert uniquement aux tests, ajouter `GED_RECETTE_ACCOUNTS_ALLOWED=true` au `.env`, puis `php artisan config:clear`.
 
 ## Mise à jour du 04/12/2026 (sécurité, Super Administrateur, erreurs)
 
